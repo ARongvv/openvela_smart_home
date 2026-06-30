@@ -1,0 +1,91 @@
+config SMART_HOME_DEMO
+    bool "Smart home demo"
+    select CAGENT
+    select CAGENT_PROFILE_REACT_DEFAULTS
+    select CAGENT_MODEL_OPENAI
+    select CAGENT_RUNTIME_OPENVELA_DEFAULTS
+    select CAGENT_RUNTIME_OPENVELA_TLS
+    default n
+    help
+      Smart home cAGENT demo skeleton with separated agent, tool, skill,
+      device and console UI modules.
+
+if SMART_HOME_DEMO
+
+config SMART_HOME_DEMO_STACKSIZE
+    int "Smart home demo task stack size"
+    default 32768
+
+config SMART_HOME_DEMO_PRIORITY
+    int "Smart home demo task priority"
+    default 100
+
+config SMART_HOME_DEMO_DATA_ROOT
+    string "Smart home demo data root"
+    default "/data"
+    help
+      Root directory used by the LVGL UI to load resources.
+      Fonts:      <root>/res/fonts/MiSans-Normal.ttf
+      Icons:      <root>/res/icons/*.png  (25 PNG files from res/icons/)
+      The icon search path is <root>/res/icons.
+
+choice SMART_HOME_DEMO_UI_BACKEND
+    prompt "Smart home UI backend"
+    default SMART_HOME_DEMO_UI_CONSOLE
+    help
+      Select the user interface backend. Console is the current runnable
+      backend. LVGL is the product UI direction and uses an async worker to
+      call the shared smart_home agent app API.
+
+config SMART_HOME_DEMO_UI_CONSOLE
+    bool "Console UI"
+
+config SMART_HOME_DEMO_UI_LVGL
+    bool "LVGL UI"
+    depends on GRAPHICS_LVGL
+    depends on LV_USE_LIBPNG || LV_USE_LODEPNG
+    help
+      Build the LVGL UI for panel/chat/settings screens. Chat requests are
+      sent to cAGENT from a worker thread and results are posted back to the
+      LVGL thread with lv_async_call().
+
+endchoice
+
+if SMART_HOME_DEMO_UI_LVGL
+
+config SMART_HOME_DEMO_UI_LVGL_ICONS
+    string "LVGL UI icons directory"
+    default "/data/res/icons"
+    help
+      Filesystem path where PNG icons are installed. The 25 icon files
+      from res/icons/ should be copied to this directory via ROMFS mount
+      or data partition pre-population.
+
+endif
+
+config SMART_HOME_WIFI_SSID
+    string "Default WiFi SSID"
+    default "123"
+    depends on SMART_HOME_DEMO
+    help
+        Compile-time default WiFi SSID. Used when /data/wapi.conf does not
+        exist or cannot be parsed. Users can override at runtime by writing
+        a JSON config to /data/wapi.conf (see docs/esp32s3-box.md).
+
+config SMART_HOME_WIFI_PASSWORD
+    string "Default WiFi password"
+    default "88888888"
+    depends on SMART_HOME_DEMO
+    help
+        Compile-time default WPA2 password. Used when /data/wapi.conf does
+        not exist or cannot be parsed.
+
+config SMART_HOME_WIFI_RETRY_COUNT
+    int "WiFi connection retry count"
+    default 3
+    range 1 10
+    depends on SMART_HOME_DEMO
+    help
+        Number of times to retry WiFi connection before giving up.
+
+endif

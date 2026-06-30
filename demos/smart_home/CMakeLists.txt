@@ -1,0 +1,42 @@
+if(CONFIG_SMART_HOME_DEMO)
+
+  set(SMART_HOME_SRCS
+    src/app/smart_home_main.c
+    src/agent/smart_home_agent.c
+    src/config/smart_home_backends.c
+    src/device/smart_home_device.c
+    src/net/smart_home_wifi.c
+    src/skills/smart_home_skill_loader.c
+    src/skills/smart_home_skills.c
+    src/tools/smart_home_tools.c
+    src/ui/smart_home_ui.c
+  )
+
+  if(CONFIG_SMART_HOME_DEMO_UI_LVGL)
+    list(APPEND SMART_HOME_SRCS
+      src/ui/lvgl/smart_home_lvgl.c
+      src/ui/lvgl/smart_home_lvgl_agent.c
+      src/ui/lvgl/smart_home_lvgl_chat.c
+      src/ui/lvgl/smart_home_lvgl_nav.c
+      src/ui/lvgl/smart_home_lvgl_panel.c
+      src/ui/lvgl/smart_home_lvgl_settings.c
+      src/ui/lvgl/smart_home_lvgl_style.c
+    )
+  endif()
+
+  nuttx_add_application(
+    NAME smart_home
+    SRCS
+      ${SMART_HOME_SRCS}
+    DEPENDS cagent
+    STACKSIZE ${CONFIG_SMART_HOME_DEMO_STACKSIZE}
+    PRIORITY ${CONFIG_SMART_HOME_DEMO_PRIORITY}
+  )
+
+  # Resources: copy res/icons/*.png to /data/res/icons/ and
+  # res/skills/*.md to /data/res/skills/ on the target.
+  # This is handled by the platform's ROMFS/data-partition build step.
+  # See res/icons/ for the source PNG files (25 icons, ~140 KB total).
+  # Runtime path: CONFIG_SMART_HOME_DEMO_UI_LVGL_ICONS
+
+endif()

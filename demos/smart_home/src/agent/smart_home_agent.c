@@ -1,0 +1,210 @@
+#include "smart_home_agent.h"
+#include "../config/smart_home_backends.h"
+#include "../config/smart_home_config.h"
+#include "../device/smart_home_device.h"
+#include "../skills/smart_home_skills.h"
+#include "../tools/smart_home_tools.h"
+#include "../ui/smart_home_ui.h"
+
+#include <string.h>
+
+static const char g_system_prompt[] =
+    "You are a smart home assistant running on an embedded device. "
+    "Use tools for every device state query or device change. "
+    "Reply concisely in the user's language.";
+
+#define SMART_HOME_OPENAI_REQUEST_BUFFER_MIN  12288u
+#define SMART_HOME_OPENAI_RESPONSE_BUFFER_MIN 8192u
+
+static uint32_t max_u32(uint32_t a, uint32_t b)
+{
+    return a > b ? a : b;
+}
+
+static void smart_home_model_config_default(smart_home_model_config_t *config)
+{
+    if (!config) {
+        return;
+    }
+
+    memset(config, 0, sizeof(*config));
+    strncpy(config->backend_id, "deepseek", sizeof(config->backend_id) - 1);
+    strncpy(config->host, SMART_HOME_DEMO_HOST, sizeof(config->host) - 1);
+    strncpy(config->path, SMART_HOME_DEMO_PATH, sizeof(config->path) - 1);
+    strncpy(config->port, SMART_HOME_DEMO_PORT, sizeof(config->port) - 1);
+    strncpy(config->api_key, SMART_HOME_DEMO_API_KEY, sizeof(config->api_key) - 1);
+    strncpy(config->model, SMART_HOME_DEMO_MODEL, sizeof(config->model) - 1);
+    config->timeout_ms = 30000;
+    config->request_buffer_size =
+        max_u32(CAGENT_HTTP_REQUEST_BUFFER_SIZE,
+                SMART_HOME_OPENAI_REQUEST_BUFFER_MIN);
+    config->response_buffer_size =
+        max_u32(CAGENT_HTTP_RESPONSE_BUFFER_SIZE,
+                SMART_HOME_OPENAI_RESPONSE_BUFFER_MIN);
+    config->max_output_tokens = 512u;
+}
+
+int smart_home_agent_app_init(smart_home_agent_app_t *app)
+{
+    agent_model_openai_config_t model_config;
+    agent_model_t *model;
+    int ret;
+
+    if (!app) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    memset(app, 0, sizeof(*app));
+    smart_home_device_init(&app->device_state);
+    smart_home_skill_store_init(&app->skill_store);
+    smart_home_model_config_default(&app->model_config);
+
+    app->agent = agent_create_simple("smart_home_agent", g_system_prompt);
+    if (!app->agent) {
+        return AGENT_ERROR_NOMEM;
+    }
+
+    ret = smart_home_device_register_context(app->agent, &app->device_state);
+    if (ret != AGENT_OK) {
+        smart_home_agent_app_deinit(app);
+        return ret;
+    }
+
+    ret = smart_home_skills_register(app->agent, &app->skill_store);
+    if (ret != AGENT_OK) {
+        smart_home_agent_app_deinit(app);
+        return ret;
+    }
+
+    ret = smart_home_tools_register(app->agent, &app->device_state);
+    if (ret != AGENT_OK) {
+        smart_home_agent_app_deinit(app);
+        return ret;
+    }
+
+    agent_set_event_callback(app->agent,
+                             smart_home_ui_event_cb,
+                             &app->run_start_ms);
+
+    model_config = agent_model_openai_config_default();
+    model_config.host = app->model_config.host;
+    model_config.path = app->model_config.path;
+    model_config.port = app->model_config.port;
+    model_config.api_key = app->model_config.api_key;
+    model_config.model = app->model_config.model;
+    model_config.timeout_ms = (uint32_t)app->model_config.timeout_ms;
+    model_config.request_buffer_size = app->model_config.request_buffer_size;
+    model_config.response_buffer_size = app->model_config.response_buffer_size;
+
+    model = agent_model_openai_create(&model_config);
+    if (!model) {
+        smart_home_agent_app_deinit(app);
+        return AGENT_ERROR_NOMEM;
+    }
+
+    ret = agent_set_model_owned(app->agent, model);
+    if (ret != AGENT_OK) {
+        agent_model_destroy(model);
+        smart_home_agent_app_deinit(app);
+        return ret;
+    }
+
+    ret = smart_home_agent_app_apply_model_config(app, &app->model_config);
+    if (ret != AGENT_OK) {
+        smart_home_agent_app_deinit(app);
+        return ret;
+    }
+
+    return AGENT_OK;
+}
+
+void smart_home_agent_app_deinit(smart_home_agent_app_t *app)
+{
+    if (!app) {
+        return;
+    }
+
+    if (app->agent) {
+        agent_destroy(app->agent);
+    }
+    smart_home_skill_store_deinit(&app->skill_store);
+    memset(app, 0, sizeof(*app));
+}
+
+int smart_home_agent_app_apply_model_config(
+    smart_home_agent_app_t *app,
+    const smart_home_model_config_t *config)
+{
+    agent_model_t *model;
+    agent_limits_t limits = AGENT_LIMITS_DEFAULT;
+    char error[96];
+    int ret;
+
+    if (!app || !app->agent || !config) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    ret = smart_home_model_config_validate(config, error, sizeof(error));
+    if (ret != AGENT_OK) {
+        return ret;
+    }
+
+    model = agent_get_model(app->agent);
+    if (!model) {
+        return AGENT_ERROR_MODEL;
+    }
+
+    ret = agent_model_openai_set_backend(model,
+                                         config->host,
+                                         config->path,
+                                         config->port);
+    if (ret != AGENT_OK) {
+        return ret;
+    }
+
+    ret = agent_model_openai_set_api_key(model, config->api_key);
+    if (ret != AGENT_OK) {
+        return ret;
+    }
+
+    ret = agent_model_openai_set_model(model, config->model);
+    if (ret != AGENT_OK) {
+        return ret;
+    }
+
+    limits.timeout_ms = (uint32_t)config->timeout_ms;
+    limits.per_model_timeout_ms = (uint32_t)config->timeout_ms;
+    limits.max_output_tokens = config->max_output_tokens > 0u
+                                   ? config->max_output_tokens
+                                   : limits.max_output_tokens;
+    ret = agent_set_limits(app->agent, &limits);
+    if (ret != AGENT_OK) {
+        return ret;
+    }
+
+    app->model_config = *config;
+    return AGENT_OK;
+}
+
+int smart_home_agent_run(smart_home_agent_app_t *app,
+                         const char *input,
+                         char *output,
+                         size_t output_size)
+{
+    agent_request_t request;
+    agent_response_t response;
+
+    if (!app || !app->agent || !input || !output || output_size == 0u) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    memset(&request, 0, sizeof(request));
+    memset(&response, 0, sizeof(response));
+
+    request.session_id = SMART_HOME_SESSION_ID;
+    request.input = input;
+    response.output = output;
+    response.output_size = output_size;
+
+    return agent_run(app->agent, &request, &response);
+}

@@ -1,0 +1,772 @@
+#include "smart_home_tools.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define SMART_HOME_MAX_TIMERS 8
+
+#define SCHEMA_GET_HOME_STATUS                                             \
+    "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}"
+
+#define SCHEMA_GET_WEATHER                                                 \
+    "{\"type\":\"object\",\"properties\":{"                                \
+    "\"location\":{\"type\":\"string\",\"description\":"                   \
+        "\"City or location, e.g. Shanghai, Beijing, Shenzhen\"}},"        \
+    "\"required\":[\"location\"],\"additionalProperties\":false}"
+
+#define SCHEMA_SET_LIGHT                                                   \
+    "{\"type\":\"object\",\"properties\":{\"room\":{\"type\":\"string\"},"  \
+    "\"on\":{\"type\":\"boolean\"},\"brightness\":{\"type\":\"integer\"}}," \
+    "\"required\":[\"room\",\"on\",\"brightness\"],"                       \
+    "\"additionalProperties\":false}"
+
+#define SCHEMA_SET_AC                                                      \
+    "{\"type\":\"object\",\"properties\":{"                                \
+    "\"room\":{\"type\":\"string\",\"description\":\"Room name: bedroom\"}," \
+    "\"on\":{\"type\":\"boolean\",\"description\":\"Whether AC is on\"},"   \
+    "\"temperature\":{\"type\":\"integer\",\"description\":"               \
+        "\"Target temperature for cool, heat, or auto mode\"},"             \
+    "\"mode\":{\"type\":\"string\",\"enum\":"                              \
+        "[\"cool\",\"heat\",\"dry\",\"fan\",\"auto\"],"                   \
+        "\"description\":\"AC mode. fan and dry do not require temperature\"}," \
+    "\"fan_speed\":{\"type\":\"string\",\"enum\":"                         \
+        "[\"low\",\"medium\",\"high\",\"auto\"],"                         \
+        "\"description\":\"Fan speed. Defaults to current value or auto\"}}," \
+    "\"required\":[\"room\",\"on\"],"                                      \
+    "\"additionalProperties\":false}"
+
+#define SCHEMA_RUN_SCENE                                                   \
+    "{\"type\":\"object\",\"properties\":{\"scene\":{\"type\":\"string\"}}," \
+    "\"required\":[\"scene\"],\"additionalProperties\":false}"
+
+#define SCHEMA_SET_TIMER                                                   \
+    "{\"type\":\"object\",\"properties\":{"                                \
+    "\"delay_seconds\":{\"type\":\"integer\",\"description\":"            \
+        "\"Timer delay in seconds\"},"                                      \
+    "\"message\":{\"type\":\"string\",\"description\":"                   \
+        "\"Reminder text or scheduled task description\"},"                \
+    "\"name\":{\"type\":\"string\",\"description\":\"Optional timer name\"}}," \
+    "\"required\":[\"delay_seconds\",\"message\"],"                      \
+    "\"additionalProperties\":false}"
+
+#define SCHEMA_LIST_TIMERS                                                 \
+    "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}"
+
+#define SCHEMA_CANCEL_TIMER                                                \
+    "{\"type\":\"object\",\"properties\":{"                                \
+    "\"id\":{\"type\":\"integer\",\"description\":\"Timer id\"}},"        \
+    "\"required\":[\"id\"],\"additionalProperties\":false}"
+
+typedef struct {
+    int active;
+    int id;
+    int delay_seconds;
+    long long created_epoch;
+    long long due_epoch;
+    char name[32];
+    char message[128];
+} smart_home_timer_t;
+
+typedef struct {
+    const char *condition;
+    int temperature;
+    int humidity;
+    const char *wind;
+} smart_home_weather_t;
+
+static smart_home_timer_t g_timers[SMART_HOME_MAX_TIMERS];
+static int g_next_timer_id = 1;
+
+static const char *find_json_value(const char *json, const char *key)
+{
+    const char *p;
+
+    if (!json || !key) {
+        return NULL;
+    }
+
+    p = strstr(json, key);
+    if (!p) {
+        return NULL;
+    }
+
+    p = strchr(p + strlen(key), ':');
+    if (!p) {
+        return NULL;
+    }
+
+    p++;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') {
+        p++;
+    }
+
+    return p;
+}
+
+static int json_get_int(const char *json, const char *key, int *out)
+{
+    const char *p = find_json_value(json, key);
+    char *end = NULL;
+    long value;
+
+    if (!p || !out) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    value = strtol(p, &end, 10);
+    if (end == p) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    *out = (int)value;
+    return AGENT_OK;
+}
+
+static int json_get_bool(const char *json, const char *key, int *out)
+{
+    const char *p = find_json_value(json, key);
+
+    if (!p || !out) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    if (strncmp(p, "true", 4) == 0) {
+        *out = 1;
+        return AGENT_OK;
+    }
+
+    if (strncmp(p, "false", 5) == 0) {
+        *out = 0;
+        return AGENT_OK;
+    }
+
+    return AGENT_ERROR_INVALID;
+}
+
+static int json_get_string(const char *json,
+                           const char *key,
+                           char *out,
+                           size_t out_size)
+{
+    const char *p = find_json_value(json, key);
+    size_t used = 0u;
+
+    if (!p || !out || out_size == 0u || *p != '"') {
+        return AGENT_ERROR_INVALID;
+    }
+
+    p++;
+    while (*p && *p != '"' && used + 1u < out_size) {
+        if (*p == '\\' && p[1]) {
+            p++;
+            if (*p == 'n') {
+                out[used++] = '\n';
+            } else if (*p == 'r') {
+                out[used++] = '\r';
+            } else if (*p == 't') {
+                out[used++] = '\t';
+            } else {
+                out[used++] = *p;
+            }
+            p++;
+            continue;
+        }
+        out[used++] = *p++;
+    }
+    out[used] = '\0';
+
+    return *p == '"' ? AGENT_OK : AGENT_ERROR_LIMIT;
+}
+
+static void json_escape_string(const char *in, char *out, size_t out_size)
+{
+    size_t used = 0u;
+
+    if (!out || out_size == 0u) {
+        return;
+    }
+
+    while (in && *in && used + 1u < out_size) {
+        if ((*in == '"' || *in == '\\') && used + 2u < out_size) {
+            out[used++] = '\\';
+            out[used++] = *in++;
+            continue;
+        }
+        if (*in == '\n' && used + 2u < out_size) {
+            out[used++] = '\\';
+            out[used++] = 'n';
+            in++;
+            continue;
+        }
+        if (*in == '\r' && used + 2u < out_size) {
+            out[used++] = '\\';
+            out[used++] = 'r';
+            in++;
+            continue;
+        }
+        if (*in == '\t' && used + 2u < out_size) {
+            out[used++] = '\\';
+            out[used++] = 't';
+            in++;
+            continue;
+        }
+        out[used++] = *in++;
+    }
+    out[used] = '\0';
+}
+
+static unsigned int weather_hash_location(const char *location)
+{
+    unsigned int hash = 5381u;
+
+    while (location && *location) {
+        hash = ((hash << 5) + hash) + (unsigned char)*location++;
+    }
+
+    return hash;
+}
+
+static smart_home_weather_t weather_for_location(const char *location)
+{
+    smart_home_weather_t weather;
+    unsigned int hash;
+    static const char *conditions[] = {
+        "clear",
+        "partly_cloudy",
+        "cloudy",
+        "light_rain",
+        "hot",
+    };
+    static const char *winds[] = {
+        "calm",
+        "light",
+        "moderate",
+    };
+
+    if (location && strcmp(location, "Shanghai") == 0) {
+        weather.condition = "light_rain";
+        weather.temperature = 27;
+        weather.humidity = 78;
+        weather.wind = "moderate";
+        return weather;
+    }
+
+    if (location && strcmp(location, "Beijing") == 0) {
+        weather.condition = "clear";
+        weather.temperature = 30;
+        weather.humidity = 36;
+        weather.wind = "light";
+        return weather;
+    }
+
+    if (location && strcmp(location, "Shenzhen") == 0) {
+        weather.condition = "cloudy";
+        weather.temperature = 29;
+        weather.humidity = 82;
+        weather.wind = "moderate";
+        return weather;
+    }
+
+    hash = weather_hash_location(location);
+    weather.condition = conditions[hash % 5u];
+    weather.temperature = 18 + (int)(hash % 16u);
+    weather.humidity = 35 + (int)((hash / 7u) % 55u);
+    weather.wind = winds[(hash / 17u) % 3u];
+    return weather;
+}
+
+static int timer_find_slot(void)
+{
+    int i;
+
+    for (i = 0; i < SMART_HOME_MAX_TIMERS; i++) {
+        if (!g_timers[i].active) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+static int timer_find_by_id(int id)
+{
+    int i;
+
+    for (i = 0; i < SMART_HOME_MAX_TIMERS; i++) {
+        if (g_timers[i].active && g_timers[i].id == id) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+static int status_tool(const agent_tool_call_t *call,
+                       agent_tool_result_t *result,
+                       void *user_data)
+{
+    static char output[1024];
+    smart_home_state_t *state = (smart_home_state_t *)user_data;
+
+    (void)call;
+
+    result->status =
+        smart_home_device_build_status_json(state, output, sizeof(output));
+    result->content_json = output;
+    result->error_message = result->status == AGENT_OK ? NULL : "status failed";
+    return result->status;
+}
+
+static int weather_tool(const agent_tool_call_t *call,
+                        agent_tool_result_t *result,
+                        void *user_data)
+{
+    static char output[256];
+    char location[64] = "";
+    char escaped_location[128];
+    smart_home_weather_t weather;
+    int ret;
+
+    (void)user_data;
+
+    ret = json_get_string(call->arguments_json,
+                          "\"location\"",
+                          location,
+                          sizeof(location));
+    if (ret == AGENT_OK) {
+        weather = weather_for_location(location);
+        json_escape_string(location,
+                           escaped_location,
+                           sizeof(escaped_location));
+        snprintf(output,
+                 sizeof(output),
+                 "{\"ok\":true,\"source\":\"demo_simulated\","
+                 "\"location\":\"%s\",\"condition\":\"%s\","
+                 "\"temperature\":%d,\"humidity\":%d,\"wind\":\"%s\"}",
+                 escaped_location,
+                 weather.condition,
+                 weather.temperature,
+                 weather.humidity,
+                 weather.wind);
+    } else {
+        snprintf(output, sizeof(output), "{\"ok\":false}");
+    }
+
+    result->status = ret;
+    result->content_json = output;
+    result->error_message = ret == AGENT_OK ? NULL : "get_weather failed";
+    return ret;
+}
+
+static int set_light_tool(const agent_tool_call_t *call,
+                          agent_tool_result_t *result,
+                          void *user_data)
+{
+    static char output[192];
+    smart_home_state_t *state = (smart_home_state_t *)user_data;
+    char room[32] = "";
+    int brightness = 0;
+    int on = 0;
+    int ret;
+
+    ret = json_get_string(call->arguments_json, "\"room\"", room, sizeof(room));
+    if (ret == AGENT_OK) {
+        ret = json_get_bool(call->arguments_json, "\"on\"", &on);
+    }
+    if (ret == AGENT_OK) {
+        ret = json_get_int(call->arguments_json, "\"brightness\"", &brightness);
+    }
+    if (ret == AGENT_OK) {
+        ret = smart_home_device_set_light(state, room, on, brightness);
+    }
+
+    snprintf(output,
+             sizeof(output),
+             "{\"ok\":%s,\"room\":\"%s\",\"on\":%s,\"brightness\":%d}",
+             ret == AGENT_OK ? "true" : "false",
+             room[0] ? room : "",
+             on ? "true" : "false",
+             brightness);
+
+    result->status = ret;
+    result->content_json = output;
+    result->error_message = ret == AGENT_OK ? NULL : "set_light failed";
+    return ret;
+}
+
+static int set_ac_tool(const agent_tool_call_t *call,
+                       agent_tool_result_t *result,
+                       void *user_data)
+{
+    static char output[256];
+    smart_home_state_t *state = (smart_home_state_t *)user_data;
+    smart_home_device_t *ac;
+    char room[32] = "";
+    char mode_str[16] = "";
+    char fan_speed_str[16] = "";
+    int temperature;
+    int mode;
+    int fan_speed;
+    int on = 0;
+    int ret;
+
+    if (!state) {
+        result->status = AGENT_ERROR_INVALID;
+        result->content_json = "{\"ok\":false}";
+        result->error_message = "set_ac failed";
+        return result->status;
+    }
+
+    ret = json_get_string(call->arguments_json, "\"room\"", room, sizeof(room));
+    ac = ret == AGENT_OK ?
+        smart_home_device_find_first(state, room, SMART_HOME_DEVICE_AC) : NULL;
+    if (ret == AGENT_OK && !ac) {
+        ret = AGENT_ERROR_NOTFOUND;
+    }
+    temperature = ac ? ac->temperature : 26;
+    mode = ac ? ac->ac_mode : 0;
+    fan_speed = ac ? ac->ac_fan_speed : 3;
+
+    if (ret == AGENT_OK) {
+        ret = json_get_bool(call->arguments_json, "\"on\"", &on);
+    }
+    if (ret == AGENT_OK) {
+        if (json_get_int(call->arguments_json,
+                         "\"temperature\"",
+                         &temperature) != AGENT_OK) {
+            temperature = ac->temperature;
+        }
+        if (json_get_string(call->arguments_json,
+                            "\"mode\"",
+                            mode_str,
+                            sizeof(mode_str)) == AGENT_OK) {
+            mode = smart_home_ac_parse_mode(mode_str);
+        }
+        if (json_get_string(call->arguments_json,
+                            "\"fan_speed\"",
+                            fan_speed_str,
+                            sizeof(fan_speed_str)) == AGENT_OK) {
+            fan_speed = smart_home_ac_parse_fan_speed(fan_speed_str);
+        }
+        ret = smart_home_device_set_ac(state,
+                                       room,
+                                       on,
+                                       mode,
+                                       fan_speed,
+                                       temperature);
+    }
+
+    snprintf(output,
+             sizeof(output),
+             "{\"ok\":%s,\"room\":\"%s\",\"on\":%s,"
+             "\"temperature\":%d,\"mode\":\"%s\",\"fan_speed\":\"%s\"}",
+             ret == AGENT_OK ? "true" : "false",
+             room[0] ? room : "",
+             on ? "true" : "false",
+             ac ? ac->temperature : temperature,
+             smart_home_ac_mode_name(ac ? ac->ac_mode : mode),
+             smart_home_ac_fan_speed_name(ac ? ac->ac_fan_speed : fan_speed));
+
+    result->status = ret;
+    result->content_json = output;
+    result->error_message = ret == AGENT_OK ? NULL : "set_ac failed";
+    return ret;
+}
+
+static int run_scene_tool(const agent_tool_call_t *call,
+                          agent_tool_result_t *result,
+                          void *user_data)
+{
+    static char output[1024];
+    smart_home_state_t *state = (smart_home_state_t *)user_data;
+    char scene[32] = "";
+    int ret;
+
+    ret = json_get_string(call->arguments_json, "\"scene\"", scene, sizeof(scene));
+    if (ret == AGENT_OK) {
+        ret = smart_home_device_run_scene(state, scene);
+    }
+    if (ret == AGENT_OK) {
+        ret = smart_home_device_build_status_json(state, output, sizeof(output));
+    } else {
+        snprintf(output,
+                 sizeof(output),
+                 "{\"ok\":false,\"scene\":\"%s\"}",
+                 scene[0] ? scene : "");
+    }
+
+    result->status = ret;
+    result->content_json = output;
+    result->error_message = ret == AGENT_OK ? NULL : "run_scene failed";
+    return ret;
+}
+
+static int set_timer_tool(const agent_tool_call_t *call,
+                          agent_tool_result_t *result,
+                          void *user_data)
+{
+    static char output[512];
+    smart_home_timer_t *timer;
+    char message[128] = "";
+    char escaped_message[256];
+    char name[32] = "";
+    char escaped_name[64];
+    int delay_seconds = 0;
+    int slot;
+    int ret;
+    time_t now;
+
+    (void)user_data;
+
+    ret = json_get_int(call->arguments_json,
+                       "\"delay_seconds\"",
+                       &delay_seconds);
+    if (ret == AGENT_OK) {
+        ret = json_get_string(call->arguments_json,
+                              "\"message\"",
+                              message,
+                              sizeof(message));
+    }
+    if (ret == AGENT_OK && delay_seconds <= 0) {
+        ret = AGENT_ERROR_INVALID;
+    }
+    if (ret == AGENT_OK) {
+        if (json_get_string(call->arguments_json,
+                            "\"name\"",
+                            name,
+                            sizeof(name)) != AGENT_OK ||
+            name[0] == '\0') {
+            snprintf(name, sizeof(name), "timer_%d", g_next_timer_id);
+        }
+    }
+
+    slot = ret == AGENT_OK ? timer_find_slot() : -1;
+    if (ret == AGENT_OK && slot < 0) {
+        ret = AGENT_ERROR_LIMIT;
+    }
+
+    if (ret == AGENT_OK) {
+        now = time(NULL);
+        timer = &g_timers[slot];
+        memset(timer, 0, sizeof(*timer));
+        timer->active = 1;
+        timer->id = g_next_timer_id++;
+        timer->delay_seconds = delay_seconds;
+        timer->created_epoch = (long long)now;
+        timer->due_epoch = (long long)now + delay_seconds;
+        strncpy(timer->name, name, sizeof(timer->name) - 1);
+        strncpy(timer->message, message, sizeof(timer->message) - 1);
+        json_escape_string(timer->name, escaped_name, sizeof(escaped_name));
+        json_escape_string(timer->message,
+                           escaped_message,
+                           sizeof(escaped_message));
+
+        snprintf(output,
+                 sizeof(output),
+                 "{\"ok\":true,\"id\":%d,\"name\":\"%s\","
+                 "\"delay_seconds\":%d,\"due_epoch\":%lld,"
+                 "\"message\":\"%s\"}",
+                 timer->id,
+                 escaped_name,
+                 timer->delay_seconds,
+                 timer->due_epoch,
+                 escaped_message);
+    } else {
+        snprintf(output, sizeof(output), "{\"ok\":false}");
+    }
+
+    result->status = ret;
+    result->content_json = output;
+    result->error_message = ret == AGENT_OK ? NULL : "set_timer failed";
+    return ret;
+}
+
+static int list_timers_tool(const agent_tool_call_t *call,
+                            agent_tool_result_t *result,
+                            void *user_data)
+{
+    static char output[768];
+    size_t off = 0u;
+    int count = 0;
+    int i;
+    time_t now;
+
+    (void)call;
+    (void)user_data;
+
+    now = time(NULL);
+    off += snprintf(output + off, sizeof(output) - off, "{\"timers\":[");
+    for (i = 0; i < SMART_HOME_MAX_TIMERS && off < sizeof(output); i++) {
+        const smart_home_timer_t *timer = &g_timers[i];
+        char escaped_name[64];
+        char escaped_message[256];
+        long long remaining;
+
+        if (!timer->active) {
+            continue;
+        }
+
+        remaining = timer->due_epoch - (long long)now;
+        json_escape_string(timer->name, escaped_name, sizeof(escaped_name));
+        json_escape_string(timer->message,
+                           escaped_message,
+                           sizeof(escaped_message));
+        if (count > 0) {
+            off += snprintf(output + off, sizeof(output) - off, ",");
+        }
+        off += snprintf(output + off,
+                        sizeof(output) - off,
+                        "{\"id\":%d,\"name\":\"%s\","
+                        "\"message\":\"%s\",\"remaining_seconds\":%lld,"
+                        "\"expired\":%s}",
+                        timer->id,
+                        escaped_name,
+                        escaped_message,
+                        remaining > 0 ? remaining : 0,
+                        remaining <= 0 ? "true" : "false");
+        count++;
+    }
+    if (off < sizeof(output)) {
+        off += snprintf(output + off,
+                        sizeof(output) - off,
+                        "],\"count\":%d}",
+                        count);
+    }
+
+    result->status = off < sizeof(output) ? AGENT_OK : AGENT_ERROR_LIMIT;
+    result->content_json = output;
+    result->error_message =
+        result->status == AGENT_OK ? NULL : "list_timers failed";
+    return result->status;
+}
+
+static int cancel_timer_tool(const agent_tool_call_t *call,
+                             agent_tool_result_t *result,
+                             void *user_data)
+{
+    static char output[96];
+    int id = 0;
+    int slot;
+    int ret;
+
+    (void)user_data;
+
+    ret = json_get_int(call->arguments_json, "\"id\"", &id);
+    slot = ret == AGENT_OK ? timer_find_by_id(id) : -1;
+    if (ret == AGENT_OK && slot < 0) {
+        ret = AGENT_ERROR_NOTFOUND;
+    }
+    if (ret == AGENT_OK) {
+        memset(&g_timers[slot], 0, sizeof(g_timers[slot]));
+    }
+
+    snprintf(output,
+             sizeof(output),
+             "{\"ok\":%s,\"id\":%d}",
+             ret == AGENT_OK ? "true" : "false",
+             id);
+
+    result->status = ret;
+    result->content_json = output;
+    result->error_message = ret == AGENT_OK ? NULL : "cancel_timer failed";
+    return ret;
+}
+
+int smart_home_tools_register(agent_t *agent, smart_home_state_t *state)
+{
+    int ret;
+
+    if (!agent || !state) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    ret = agent_register_tool_simple(agent,
+                                     "get_home_status",
+                                     "Get current virtual smart home status.",
+                                     SCHEMA_GET_HOME_STATUS,
+                                     status_tool,
+                                     state,
+                                     AGENT_TOOL_FLAG_LLM_VISIBLE |
+                                         AGENT_TOOL_FLAG_READ_ONLY);
+    if (ret != AGENT_OK) {
+        return ret;
+    }
+
+    ret = agent_register_tool_simple(agent,
+                                     "get_weather",
+                                     "Get simulated outdoor weather for a location.",
+                                     SCHEMA_GET_WEATHER,
+                                     weather_tool,
+                                     state,
+                                     AGENT_TOOL_FLAG_LLM_VISIBLE |
+                                         AGENT_TOOL_FLAG_READ_ONLY);
+    if (ret != AGENT_OK) {
+        return ret;
+    }
+
+    ret = agent_register_tool_simple(agent,
+                                     "set_light",
+                                     "Set a room light. Rooms: living_room, bedroom.",
+                                     SCHEMA_SET_LIGHT,
+                                     set_light_tool,
+                                     state,
+                                     AGENT_TOOL_FLAG_LLM_VISIBLE);
+    if (ret != AGENT_OK) {
+        return ret;
+    }
+
+    ret = agent_register_tool_simple(agent,
+                                     "set_ac",
+                                     "Set bedroom air conditioner.",
+                                     SCHEMA_SET_AC,
+                                     set_ac_tool,
+                                     state,
+                                     AGENT_TOOL_FLAG_LLM_VISIBLE);
+    if (ret != AGENT_OK) {
+        return ret;
+    }
+
+    ret = agent_register_tool_simple(agent,
+                                     "run_scene",
+                                     "Run a smart home scene: sleep, movie, away, home.",
+                                     SCHEMA_RUN_SCENE,
+                                     run_scene_tool,
+                                     state,
+                                     AGENT_TOOL_FLAG_LLM_VISIBLE);
+    if (ret != AGENT_OK) {
+        return ret;
+    }
+
+    ret = agent_register_tool_simple(agent,
+                                     "set_timer",
+                                     "Create a demo timer or reminder.",
+                                     SCHEMA_SET_TIMER,
+                                     set_timer_tool,
+                                     state,
+                                     AGENT_TOOL_FLAG_LLM_VISIBLE);
+    if (ret != AGENT_OK) {
+        return ret;
+    }
+
+    ret = agent_register_tool_simple(agent,
+                                     "list_timers",
+                                     "List active demo timers.",
+                                     SCHEMA_LIST_TIMERS,
+                                     list_timers_tool,
+                                     state,
+                                     AGENT_TOOL_FLAG_LLM_VISIBLE |
+                                         AGENT_TOOL_FLAG_READ_ONLY);
+    if (ret != AGENT_OK) {
+        return ret;
+    }
+
+    return agent_register_tool_simple(agent,
+                                      "cancel_timer",
+                                      "Cancel a demo timer by id.",
+                                      SCHEMA_CANCEL_TIMER,
+                                      cancel_timer_tool,
+                                      state,
+                                      AGENT_TOOL_FLAG_LLM_VISIBLE);
+}

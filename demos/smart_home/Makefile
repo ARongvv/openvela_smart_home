@@ -1,0 +1,40 @@
+include $(APPDIR)/Make.defs
+
+MODULE = y
+
+ifneq ($(CONFIG_SMART_HOME_DEMO),)
+  MAINSRC   += src/app/smart_home_main.c
+  CSRCS     += src/agent/smart_home_agent.c
+  CSRCS     += src/config/smart_home_backends.c
+  CSRCS     += src/device/smart_home_device.c
+  CSRCS     += src/net/smart_home_wifi.c
+  CSRCS     += src/skills/smart_home_skill_loader.c
+  CSRCS     += src/skills/smart_home_skills.c
+  CSRCS     += src/tools/smart_home_tools.c
+  CSRCS     += src/ui/smart_home_ui.c
+  ifneq ($(CONFIG_SMART_HOME_DEMO_UI_LVGL),)
+    CSRCS   += src/ui/lvgl/smart_home_lvgl.c
+    CSRCS   += src/ui/lvgl/smart_home_lvgl_agent.c
+    CSRCS   += src/ui/lvgl/smart_home_lvgl_chat.c
+    CSRCS   += src/ui/lvgl/smart_home_lvgl_nav.c
+    CSRCS   += src/ui/lvgl/smart_home_lvgl_panel.c
+    CSRCS   += src/ui/lvgl/smart_home_lvgl_settings.c
+    CSRCS   += src/ui/lvgl/smart_home_lvgl_style.c
+  endif
+  PROGNAME  += smart_home
+  PRIORITY  += $(CONFIG_SMART_HOME_DEMO_PRIORITY)
+  STACKSIZE += $(CONFIG_SMART_HOME_DEMO_STACKSIZE)
+
+  CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src
+  CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/agent
+  CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/config
+  CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/device
+  CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/net
+  CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/skills
+  CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/tools
+  CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/ui
+  CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/ui/lvgl
+  CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/ui/lvgl/images
+endif
+
+include $(APPDIR)/Application.mk

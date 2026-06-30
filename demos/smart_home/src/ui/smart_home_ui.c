@@ -1,0 +1,219 @@
+#include "smart_home_ui.h"
+#include "../config/smart_home_config.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static const char *event_type_name(agent_event_type_t type)
+{
+    switch (type) {
+    case AGENT_EVENT_RUN_START:       return " RUN_START";
+    case AGENT_EVENT_RUN_DONE:        return " RUN_DONE ";
+    case AGENT_EVENT_ITERATION_START: return "ITERATION";
+    case AGENT_EVENT_MODEL_REQUEST:   return "MODEL_REQ";
+    case AGENT_EVENT_MODEL_RESPONSE:  return "MODEL_RESP";
+    case AGENT_EVENT_TOOL_CALL:       return "TOOL_CALL";
+    case AGENT_EVENT_TOOL_RESULT:     return "TOOL_RES";
+    case AGENT_EVENT_ERROR:           return "   ERROR  ";
+    case AGENT_EVENT_CANCELLED:       return "CANCELLED ";
+    case AGENT_EVENT_TIMEOUT:         return " TIMEOUT  ";
+    default:                          return " UNKNOWN  ";
+    }
+}
+
+static void trim_newline(char *text)
+{
+    size_t len;
+
+    if (!text) {
+        return;
+    }
+
+    len = strlen(text);
+    while (len > 0u &&
+           (text[len - 1u] == '\n' || text[len - 1u] == '\r')) {
+        text[--len] = '\0';
+    }
+}
+
+static int handle_env_command(smart_home_agent_app_t *app, const char *input)
+{
+    smart_home_state_t *state;
+    char key[16] = "";
+    int value = 0;
+    int ret;
+
+    if (!app || !input || strncmp(input, "env", 3) != 0 ||
+        (input[3] != '\0' && input[3] != ' ' && input[3] != '\t')) {
+        return 0;
+    }
+
+    state = &app->device_state;
+    if (sscanf(input, "env %15s %d", key, &value) == 2) {
+        int temperature = state->env_temperature;
+        int humidity = state->env_humidity;
+        int ambient_light = state->env_light;
+
+        if (strcmp(key, "temp") == 0 || strcmp(key, "temperature") == 0) {
+            temperature = value;
+        } else if (strcmp(key, "hum") == 0 ||
+                   strcmp(key, "humidity") == 0) {
+            humidity = value;
+        } else if (strcmp(key, "light") == 0 ||
+                   strcmp(key, "ambient_light") == 0) {
+            ambient_light = value;
+        } else {
+            printf("usage: env temp <0-45> | env hum <0-100> | "
+                   "env light <0-1000>\n");
+            return 1;
+        }
+
+        ret = smart_home_device_set_environment(state,
+                                                temperature,
+                                                humidity,
+                                                ambient_light);
+        if (ret != AGENT_OK) {
+            printf("env update failed: %d\n", ret);
+            return 1;
+        }
+    } else if (input[3] != '\0') {
+        printf("usage: env temp <0-45> | env hum <0-100> | "
+               "env light <0-1000>\n");
+        return 1;
+    }
+
+    printf("environment: Temp %dC | Hum %d%% | Light %dlx\n",
+           state->env_temperature,
+           state->env_humidity,
+           state->env_light);
+    return 1;
+}
+
+void smart_home_ui_event_cb(const agent_event_t *event, void *user_data)
+{
+    uint64_t *run_start_ms = (uint64_t *)user_data;
+    uint64_t elapsed = 0u;
+
+    if (!event) {
+        return;
+    }
+
+    if (run_start_ms) {
+        if (event->type == AGENT_EVENT_RUN_START) {
+            *run_start_ms = event->timestamp_ms;
+        }
+        elapsed = *run_start_ms ? event->timestamp_ms - *run_start_ms : 0u;
+    }
+
+    switch (event->type) {
+    case AGENT_EVENT_RUN_START:
+        fprintf(stderr,
+                "\n%10s | %-11s | iter=%-2u | %s\n",
+                "+0ms",
+                event_type_name(event->type),
+                event->iteration,
+                event->message ? event->message : "");
+        break;
+
+    case AGENT_EVENT_ITERATION_START:
+    case AGENT_EVENT_MODEL_REQUEST:
+    case AGENT_EVENT_MODEL_RESPONSE:
+    case AGENT_EVENT_RUN_DONE:
+        fprintf(stderr,
+                "%8llums | %-11s | iter=%-2u | err=%d | %s\n",
+                (unsigned long long)elapsed,
+                event_type_name(event->type),
+                event->iteration,
+                event->error_code,
+                event->message ? event->message : "");
+        break;
+
+    case AGENT_EVENT_TOOL_CALL:
+        fprintf(stderr,
+                "%8llums | %-11s | iter=%-2u | tool=%-16s | id=%s\n",
+                (unsigned long long)elapsed,
+                event_type_name(event->type),
+                event->iteration,
+                event->tool_name ? event->tool_name : "-",
+                event->tool_call_id ? event->tool_call_id : "-");
+        break;
+
+    case AGENT_EVENT_TOOL_RESULT:
+        fprintf(stderr,
+                "%8llums | %-11s | iter=%-2u | tool=%-16s | id=%s | err=%d\n",
+                (unsigned long long)elapsed,
+                event_type_name(event->type),
+                event->iteration,
+                event->tool_name ? event->tool_name : "-",
+                event->tool_call_id ? event->tool_call_id : "-",
+                event->error_code);
+        break;
+
+    case AGENT_EVENT_ERROR:
+    case AGENT_EVENT_CANCELLED:
+    case AGENT_EVENT_TIMEOUT:
+        fprintf(stderr,
+                "%8llums | %-11s |          | err=%d | %s\n",
+                (unsigned long long)elapsed,
+                event_type_name(event->type),
+                event->error_code,
+                event->message ? event->message : "");
+        break;
+
+    default:
+        break;
+    }
+
+    fflush(stderr);
+}
+
+int smart_home_ui_run_once(smart_home_agent_app_t *app, const char *input)
+{
+    char output[SMART_HOME_OUTPUT_SIZE];
+    int ret;
+
+    ret = smart_home_agent_run(app, input, output, sizeof(output));
+    if (ret == AGENT_OK) {
+        printf("\nassistant: %s\n", output);
+    } else {
+        printf("\nERROR (%d): %s\n", ret, output[0] ? output : "no detail");
+    }
+
+    return ret;
+}
+
+int smart_home_ui_run(smart_home_agent_app_t *app)
+{
+    char input[SMART_HOME_INPUT_SIZE];
+    int ret = AGENT_OK;
+
+    for (;;) {
+        printf("home> ");
+        fflush(stdout);
+
+        if (!fgets(input, sizeof(input), stdin)) {
+            printf("\n");
+            break;
+        }
+
+        trim_newline(input);
+        if (input[0] == '\0') {
+            continue;
+        }
+
+        if (strcmp(input, "quit") == 0 || strcmp(input, "exit") == 0) {
+            break;
+        }
+
+        if (handle_env_command(app, input)) {
+            continue;
+        }
+
+        ret = smart_home_ui_run_once(app, input);
+        if (ret != AGENT_OK) {
+            break;
+        }
+    }
+
+    return ret;
+}
