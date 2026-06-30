@@ -1,0 +1,23 @@
+# Build artifacts
+*.o
+*.d
+*.a
+*.elf
+*.bin
+*.hex
+*.map
+.built
+.depend
+.dep
+Make.dep
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db

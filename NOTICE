@@ -1,0 +1,9 @@
+SmartHome AI Agent
+Copyright 2024 Xiaomi Corporation
+
+This product includes software developed at
+Xiaomi Corporation (https://www.mi.com/).
+
+This project includes the following components:
+- smart_home: Smart home AI Agent demo application
+- cagent: openvela AI Agent framework (ReAct engine)
