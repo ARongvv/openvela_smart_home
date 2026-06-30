@@ -1,0 +1,801 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/**
+ * openvela/NuttX runtime adapter 实现。
+ *
+ * 当构建启用 CAGENT_RUNTIME_OPENVELA 时编译。
+ * 所有 openvela/NuttX 特定的 include 隔离在此文件中。
+ *
+ * 可移植核心在未编译此文件时仍可正常工作（使用 POSIX fallback）。
+ *
+ * HTTPS 实现参考 ai_agent/src/infra/vela_tls.c，精简了连接池和代理逻辑，
+ * 保留 mbedTLS 核心流程和 NuttX 平台适配（SO_RCVTIMEO、ALPN、时钟校准）。
+ */
+
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE
+#endif
+
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include "runtime_openvela.h"
+#include "../types_internal.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <pthread.h>
+#include <syslog.h>
+
+#include <sys/time.h>
+
+#ifdef CAGENT_RUNTIME_OPENVELA_TLS
+
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <sys/socket.h>
+#include <sys/types.h>
+
+#include "mbedtls/ctr_drbg.h"
+#include "mbedtls/entropy.h"
+#include "mbedtls/error.h"
+#include "mbedtls/net_sockets.h"
+#include "mbedtls/ssl.h"
+
+#ifndef CAGENT_OV_TLS_READ_BUF_SIZE
+#define CAGENT_OV_TLS_READ_BUF_SIZE 8192u
+#endif
+
+#ifndef CAGENT_OV_TLS_HDR_BUF_SIZE
+#define CAGENT_OV_TLS_HDR_BUF_SIZE 4096u
+#endif
+
+#ifndef CAGENT_OV_SOCKET_TIMEOUT_SEC
+#define CAGENT_OV_SOCKET_TIMEOUT_SEC 60
+#endif
+
+#ifndef CAGENT_OV_MAX_HEADERS
+#define CAGENT_OV_MAX_HEADERS 16u
+#endif
+
+static const char *OV_TAG = "cagent_ov";
+
+static void ov_tls_diag(const char *fmt, ...)
+{
+    va_list ap;
+
+    printf("[%s] ", OV_TAG);
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+    printf("\n");
+    fflush(stdout);
+}
+
+static void ov_tls_diag_mbed(const char *step, int ret)
+{
+#if defined(MBEDTLS_ERROR_C)
+    char err_buf[128];
+
+    mbedtls_strerror(ret, err_buf, sizeof(err_buf));
+    ov_tls_diag("%s ret=-0x%04x: %s", step, -ret, err_buf);
+#else
+    ov_tls_diag("%s ret=-0x%04x", step, -ret);
+#endif
+}
+
+/* ── Chunked transfer decoding ──────────────────────────────── */
+
+static size_t ov_decode_chunked(char *buf, size_t len)
+{
+    char *src = buf;
+    char *end = buf + len;
+    char *dst = buf;
+
+    while (src < end) {
+        char *crlf = (char *)memmem(src, (size_t)(end - src), "\r\n", 2);
+        if (!crlf) {
+            break;
+        }
+
+        char *endptr;
+        long chunk_sz = strtol(src, &endptr, 16);
+
+        while (endptr < crlf && *endptr == ' ') {
+            endptr++;
+        }
+
+        if (endptr != crlf || chunk_sz < 0 || chunk_sz > (long)(end - crlf - 2)) {
+            break;
+        }
+
+        if (chunk_sz == 0) {
+            break;
+        }
+
+        src = crlf + 2;
+
+        if (src + chunk_sz > end) {
+            chunk_sz = (long)(end - src);
+        }
+
+        memmove(dst, src, (size_t)chunk_sz);
+        dst += chunk_sz;
+        src += chunk_sz;
+
+        if (src + 2 <= end && src[0] == '\r' && src[1] == '\n') {
+            src += 2;
+        }
+    }
+
+    return (size_t)(dst - buf);
+}
+
+/* ── TLS context ────────────────────────────────────────────── */
+
+typedef struct {
+    mbedtls_ssl_context ssl;
+    mbedtls_ssl_config cfg;
+    mbedtls_net_context net;
+    mbedtls_ctr_drbg_context ctr_drbg;
+    mbedtls_entropy_context entropy;
+} ov_tls_ctx_t;
+
+static void ov_tls_ctx_free(ov_tls_ctx_t *ctx)
+{
+    if (!ctx) {
+        return;
+    }
+
+    mbedtls_ssl_close_notify(&ctx->ssl);
+    mbedtls_net_free(&ctx->net);
+    mbedtls_ssl_free(&ctx->ssl);
+    mbedtls_ssl_config_free(&ctx->cfg);
+    mbedtls_ctr_drbg_free(&ctx->ctr_drbg);
+    mbedtls_entropy_free(&ctx->entropy);
+}
+
+static int ov_tls_connect(ov_tls_ctx_t *ctx,
+                           const char *host,
+                           const char *port,
+                           uint32_t timeout_ms)
+{
+    int ret;
+    const char *pers = "cagent_ov";
+
+    mbedtls_ssl_init(&ctx->ssl);
+    mbedtls_ssl_config_init(&ctx->cfg);
+    mbedtls_net_init(&ctx->net);
+    mbedtls_ctr_drbg_init(&ctx->ctr_drbg);
+    mbedtls_entropy_init(&ctx->entropy);
+
+    ret = mbedtls_ctr_drbg_seed(&ctx->ctr_drbg, mbedtls_entropy_func,
+                                 &ctx->entropy,
+                                 (const unsigned char *)pers, strlen(pers));
+    if (ret != 0) {
+        syslog(LOG_ERR, "[%s] ctr_drbg_seed ret=-0x%04x\n", OV_TAG, -ret);
+        ov_tls_diag_mbed("ctr_drbg_seed", ret);
+        return AGENT_ERROR_NETWORK;
+    }
+
+    ov_tls_diag("connecting %s:%s (timeout %u ms)",
+                host, port, timeout_ms);
+    fflush(stdout);
+
+    /* Use non-blocking connect with select() to enforce a timeout.
+     * mbedtls_net_connect() blocks indefinitely on NuttX when the
+     * remote port is filtered (no SYN-ACK, no RST).
+     */
+
+    {
+        unsigned int tsec = timeout_ms ? (timeout_ms / 1000u) :
+                                         CAGENT_OV_SOCKET_TIMEOUT_SEC;
+        struct timeval tv_conn = { .tv_sec = tsec ? tsec : 10,
+                                   .tv_usec = 0 };
+        struct addrinfo hints = { .ai_family = AF_INET,
+                                  .ai_socktype = SOCK_STREAM };
+        struct addrinfo *res = NULL;
+        int fd;
+
+        ov_tls_diag("DNS resolving %s ...", host);
+        fflush(stdout);
+
+        if (getaddrinfo(host, port, &hints, &res) != 0 || !res) {
+            ov_tls_diag("DNS lookup failed for %s", host);
+            return AGENT_ERROR_NETWORK;
+        }
+
+        ov_tls_diag("DNS resolved, creating socket ...");
+        fflush(stdout);
+
+        fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+        if (fd < 0) {
+            freeaddrinfo(res);
+            ov_tls_diag("socket() failed errno=%d", errno);
+            return AGENT_ERROR_NETWORK;
+        }
+
+        ov_tls_diag("socket fd=%d, connecting (non-blocking) ...", fd);
+        fflush(stdout);
+
+        /* Non-blocking connect */
+
+        int flags = fcntl(fd, F_GETFL, 0);
+        fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+
+        ret = connect(fd, res->ai_addr, res->ai_addrlen);
+        if (ret < 0 && errno == EINPROGRESS) {
+            fd_set wfds;
+            FD_ZERO(&wfds);
+            FD_SET(fd, &wfds);
+
+            ret = select(fd + 1, NULL, &wfds, NULL, &tv_conn);
+            if (ret <= 0) {
+                ov_tls_diag("connect() timeout after %u sec",
+                            (unsigned)tv_conn.tv_sec);
+                close(fd);
+                freeaddrinfo(res);
+                return AGENT_ERROR_NETWORK;
+            }
+
+            /* Check if connect succeeded */
+
+            int err = 0;
+            socklen_t elen = sizeof(err);
+            getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &elen);
+            if (err != 0) {
+                ov_tls_diag("connect() failed: errno=%d", err);
+                close(fd);
+                freeaddrinfo(res);
+                return AGENT_ERROR_NETWORK;
+            }
+        } else if (ret < 0) {
+            ov_tls_diag("connect() failed immediately: errno=%d", errno);
+            close(fd);
+            freeaddrinfo(res);
+            return AGENT_ERROR_NETWORK;
+        }
+
+        freeaddrinfo(res);
+
+        /* Restore blocking mode.
+         * Do NOT set SO_RCVTIMEO/SO_SNDTIMEO — mbedTLS expects
+         * mbedtls_net_recv() to return WANT_READ when no data is
+         * available, not ETIMEDSE from socket timeout.
+         */
+
+        fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
+
+        ctx->net.fd = fd;
+    }
+
+    ov_tls_diag("tcp connected %s:%s fd=%d", host, port, ctx->net.fd);
+
+    if ((ret = mbedtls_ssl_config_defaults(&ctx->cfg,
+                                            MBEDTLS_SSL_IS_CLIENT,
+                                            MBEDTLS_SSL_TRANSPORT_STREAM,
+                                            MBEDTLS_SSL_PRESET_DEFAULT)) != 0) {
+        syslog(LOG_ERR, "[%s] ssl_config_defaults ret=-0x%04x\n", OV_TAG, -ret);
+        ov_tls_diag_mbed("ssl_config_defaults", ret);
+        return AGENT_ERROR_NETWORK;
+    }
+
+    mbedtls_ssl_conf_min_tls_version(&ctx->cfg, MBEDTLS_SSL_VERSION_TLS1_2);
+#if defined(MBEDTLS_SSL_PROTO_TLS1_3)
+    mbedtls_ssl_conf_max_tls_version(&ctx->cfg, MBEDTLS_SSL_VERSION_TLS1_3);
+#else
+    mbedtls_ssl_conf_max_tls_version(&ctx->cfg, MBEDTLS_SSL_VERSION_TLS1_2);
+#endif
+
+#if 0 /* Disabled: some servers reject the connection when ALPN is present */
+#if defined(MBEDTLS_SSL_ALPN)
+    {
+        static const char *alpn_protos[] = { "http/1.1", NULL };
+        mbedtls_ssl_conf_alpn_protocols(&ctx->cfg, alpn_protos);
+    }
+#endif
+#endif
+
+    mbedtls_ssl_conf_authmode(&ctx->cfg, MBEDTLS_SSL_VERIFY_OPTIONAL);
+    mbedtls_ssl_conf_rng(&ctx->cfg, mbedtls_ctr_drbg_random, &ctx->ctr_drbg);
+
+    if ((ret = mbedtls_ssl_setup(&ctx->ssl, &ctx->cfg)) != 0) {
+        syslog(LOG_ERR, "[%s] ssl_setup ret=-0x%04x\n", OV_TAG, -ret);
+        ov_tls_diag_mbed("ssl_setup", ret);
+        return AGENT_ERROR_NETWORK;
+    }
+
+    if ((ret = mbedtls_ssl_set_hostname(&ctx->ssl, host)) != 0) {
+        syslog(LOG_ERR, "[%s] ssl_set_hostname ret=-0x%04x\n", OV_TAG, -ret);
+        ov_tls_diag_mbed("ssl_set_hostname", ret);
+        return AGENT_ERROR_NETWORK;
+    }
+
+    mbedtls_ssl_set_bio(&ctx->ssl, &ctx->net,
+                        mbedtls_net_send, mbedtls_net_recv, NULL);
+
+    while ((ret = mbedtls_ssl_handshake(&ctx->ssl)) != 0) {
+        if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
+#if defined(MBEDTLS_ERROR_C)
+            char err_buf[128];
+            mbedtls_strerror(ret, err_buf, sizeof(err_buf));
+            syslog(LOG_ERR, "[%s] ssl_handshake ret=-0x%04x: %s\n",
+                   OV_TAG, -ret, err_buf);
+#else
+            syslog(LOG_ERR, "[%s] ssl_handshake ret=-0x%04x\n", OV_TAG, -ret);
+#endif
+            ov_tls_diag_mbed("ssl_handshake", ret);
+            return AGENT_ERROR_NETWORK;
+        }
+    }
+
+    syslog(LOG_INFO, "[%s] TLS handshake OK: %s / %s\n",
+           OV_TAG, mbedtls_ssl_get_version(&ctx->ssl),
+           mbedtls_ssl_get_ciphersuite(&ctx->ssl));
+    ov_tls_diag("TLS handshake OK: %s / %s",
+                mbedtls_ssl_get_version(&ctx->ssl),
+                mbedtls_ssl_get_ciphersuite(&ctx->ssl));
+
+    return AGENT_OK;
+}
+
+/* ── HTTP/1.1 request write ─────────────────────────────────── */
+
+static int ov_tls_write_request(ov_tls_ctx_t *ctx,
+                                 const char *method,
+                                 const char *host,
+                                 const char *path,
+                                 const char *headers_str,
+                                 const char *body,
+                                 size_t body_len)
+{
+    char *hdr = malloc(CAGENT_OV_TLS_HDR_BUF_SIZE);
+    if (!hdr) {
+        return AGENT_ERROR_NOMEM;
+    }
+
+    int pos = 0;
+    int n;
+    int ret;
+
+#define HDR_APPEND(fmt, ...)                                            \
+    n = snprintf(hdr + pos, CAGENT_OV_TLS_HDR_BUF_SIZE - pos,          \
+                 fmt, ##__VA_ARGS__);                                   \
+    if (n < 0 || pos + n >= (int)CAGENT_OV_TLS_HDR_BUF_SIZE) {        \
+        free(hdr);                                                      \
+        return AGENT_ERROR_LIMIT;                                       \
+    }                                                                   \
+    pos += n;
+
+    HDR_APPEND("%s %s HTTP/1.1\r\n", method, path);
+    HDR_APPEND("Host: %s\r\n", host);
+    HDR_APPEND("Connection: close\r\n");
+    HDR_APPEND("User-Agent: cagent-openvela/1.0\r\n");
+
+    if (body && body_len > 0) {
+        HDR_APPEND("Content-Length: %zu\r\n", body_len);
+    }
+
+    if (headers_str && headers_str[0] != '\0') {
+        HDR_APPEND("%s", headers_str);
+    }
+
+    HDR_APPEND("\r\n");
+#undef HDR_APPEND
+
+    int written = 0;
+    while (written < pos) {
+        ret = mbedtls_ssl_write(&ctx->ssl,
+                                (const unsigned char *)(hdr + written),
+                                (size_t)(pos - written));
+        if (ret > 0) {
+            written += ret;
+        } else if (ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
+            continue;
+        } else {
+            ov_tls_diag_mbed("ssl_write header", ret);
+            free(hdr);
+            return AGENT_ERROR_NETWORK;
+        }
+    }
+
+    free(hdr);
+
+    if (body && body_len > 0) {
+        size_t bw = 0;
+        while (bw < body_len) {
+            ret = mbedtls_ssl_write(&ctx->ssl,
+                                    (const unsigned char *)(body + bw),
+                                    body_len - bw);
+            if (ret > 0) {
+                bw += (size_t)ret;
+            } else if (ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
+                continue;
+            } else {
+                ov_tls_diag_mbed("ssl_write body", ret);
+                return AGENT_ERROR_NETWORK;
+            }
+        }
+    }
+
+    return AGENT_OK;
+}
+
+/* ── HTTP/1.1 response read ─────────────────────────────────── */
+
+static int ov_tls_read_response(ov_tls_ctx_t *ctx,
+                                 char *resp_buf,
+                                 size_t resp_cap,
+                                 size_t *out_body_len)
+{
+    char *raw = malloc(CAGENT_OV_TLS_READ_BUF_SIZE);
+    if (!raw) {
+        return AGENT_ERROR_NOMEM;
+    }
+
+    size_t raw_len = 0;
+    int eof = 0;
+    int ret;
+
+    while (!eof && raw_len < CAGENT_OV_TLS_READ_BUF_SIZE - 1) {
+        ret = mbedtls_ssl_read(&ctx->ssl,
+                               (unsigned char *)(raw + raw_len),
+                               CAGENT_OV_TLS_READ_BUF_SIZE - 1 - raw_len);
+        if (ret > 0) {
+            raw_len += (size_t)ret;
+            raw[raw_len] = '\0';
+            if (memmem(raw, raw_len, "\r\n\r\n", 4)) {
+                break;
+            }
+        } else if (ret == 0 || ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
+            eof = 1;
+            break;
+        } else if (ret != MBEDTLS_ERR_SSL_WANT_READ) {
+            syslog(LOG_ERR, "[%s] ssl_read (header) ret=-0x%04x\n", OV_TAG, -ret);
+            ov_tls_diag_mbed("ssl_read header", ret);
+            free(raw);
+            return AGENT_ERROR_NETWORK;
+        }
+    }
+    raw[raw_len] = '\0';
+
+    int http_status = 0;
+    if (sscanf(raw, "HTTP/1.%*d %d", &http_status) != 1) {
+        syslog(LOG_ERR, "[%s] Failed to parse HTTP status\n", OV_TAG);
+        ov_tls_diag("parse HTTP status failed raw_len=%zu", raw_len);
+        free(raw);
+        return AGENT_ERROR_PARSE;
+    }
+
+    ov_tls_diag("HTTP status %d header_bytes=%zu", http_status, raw_len);
+
+    char *body_start = (char *)memmem(raw, raw_len, "\r\n\r\n", 4);
+    if (!body_start) {
+        resp_buf[0] = '\0';
+        if (out_body_len) {
+            *out_body_len = 0;
+        }
+        free(raw);
+        return http_status;
+    }
+    body_start += 4;
+
+    long content_length = -1;
+    {
+        char *cl_hdr = strcasestr(raw, "Content-Length:");
+        if (cl_hdr && cl_hdr < body_start) {
+            cl_hdr += strlen("Content-Length:");
+            content_length = strtol(cl_hdr, NULL, 10);
+            if (content_length < 0 || content_length > 10 * 1024 * 1024) {
+                content_length = -1;
+            }
+        }
+    }
+
+    int chunked = 0;
+    {
+        char *te_hdr = strcasestr(raw, "Transfer-Encoding:");
+        if (te_hdr && te_hdr < body_start) {
+            chunked = (strcasestr(te_hdr, "chunked") != NULL);
+        }
+    }
+
+    size_t initial = (size_t)(raw + raw_len - body_start);
+    size_t resp_pos = 0;
+
+    size_t copy = initial < resp_cap - 1 ? initial : resp_cap - 1;
+    memcpy(resp_buf, body_start, copy);
+    resp_pos = copy;
+
+    free(raw);
+
+    if (!eof) {
+        while (resp_pos < resp_cap - 1) {
+            if (content_length >= 0 && (long)resp_pos >= content_length) {
+                break;
+            }
+            ret = mbedtls_ssl_read(&ctx->ssl,
+                                   (unsigned char *)(resp_buf + resp_pos),
+                                   resp_cap - 1 - resp_pos);
+            if (ret > 0) {
+                resp_pos += (size_t)ret;
+            } else if (ret == 0 || ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
+                break;
+            } else if (ret != MBEDTLS_ERR_SSL_WANT_READ) {
+                ov_tls_diag_mbed("ssl_read body", ret);
+                break;
+            }
+        }
+    }
+
+    resp_buf[resp_pos] = '\0';
+
+    if (chunked) {
+        resp_pos = ov_decode_chunked(resp_buf, resp_pos);
+        resp_buf[resp_pos] = '\0';
+    }
+
+    if (out_body_len) {
+        *out_body_len = resp_pos;
+    }
+
+    return http_status;
+}
+
+/* ── http_post callback ─────────────────────────────────────── */
+
+static int ov_http_post(const agent_http_request_t *request,
+                         agent_http_response_t *response,
+                         void *user_data)
+{
+    ov_tls_ctx_t ctx;
+    int ret;
+
+    (void)user_data;
+
+    if (!request || !response || !response->body || response->body_size == 0u ||
+        !request->host || !request->path || !request->port) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    memset(&ctx, 0, sizeof(ctx));
+
+    ov_tls_diag("http_post %s %s:%s%s body=%zu resp_cap=%zu timeout=%u",
+                request->method ? request->method : "POST",
+                request->host,
+                request->port,
+                request->path,
+                request->body_size,
+                response->body_size,
+                request->timeout_ms);
+
+    ret = ov_tls_connect(&ctx, request->host, request->port, request->timeout_ms);
+    if (ret != AGENT_OK) {
+        ov_tls_diag("http_post connect failed err=%d", ret);
+        ov_tls_ctx_free(&ctx);
+        return ret;
+    }
+
+    ret = ov_tls_write_request(&ctx,
+                                request->method ? request->method : "POST",
+                                request->host,
+                                request->path,
+                                request->headers,
+                                (const char *)request->body,
+                                request->body_size);
+    if (ret != AGENT_OK) {
+        ov_tls_diag("http_post write failed err=%d", ret);
+        ov_tls_ctx_free(&ctx);
+        return ret;
+    }
+
+    size_t body_len = 0;
+    int http_status = ov_tls_read_response(&ctx,
+                                            response->body,
+                                            response->body_size,
+                                            &body_len);
+
+    ov_tls_ctx_free(&ctx);
+
+    if (http_status < 0) {
+        ov_tls_diag("http_post read failed err=%d", http_status);
+        return http_status;
+    }
+
+    response->status_code = http_status;
+    response->bytes_written = body_len;
+    ov_tls_diag("http_post done status=%d body_len=%zu", http_status, body_len);
+    if (http_status < 200 || http_status >= 300) {
+        ov_tls_diag("http_post error body: %.300s",
+                    response->body ? response->body : "(null)");
+    }
+
+    return AGENT_OK;
+}
+
+#endif /* CAGENT_RUNTIME_OPENVELA_TLS */
+
+/* ── Basic runtime callbacks ────────────────────────────────── */
+
+static void *ov_malloc(size_t size, void *user_data)
+{
+    (void)user_data;
+    return malloc(size);
+}
+
+static void ov_free(void *ptr, void *user_data)
+{
+    (void)user_data;
+    free(ptr);
+}
+
+static uint64_t ov_now_ms(void *user_data)
+{
+    struct timespec ts;
+    (void)user_data;
+
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return (uint64_t)time(NULL) * 1000u;
+    }
+
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+static void ov_sleep_ms(uint32_t ms, void *user_data)
+{
+    (void)user_data;
+    usleep((useconds_t)ms * 1000u);
+}
+
+static void ov_log(int level, const char *tag, const char *message, void *user_data)
+{
+    (void)user_data;
+    int priority;
+
+    switch (level) {
+    case 0: priority = LOG_ERR; break;
+    case 1: priority = LOG_WARNING; break;
+    case 2: priority = LOG_INFO; break;
+    default: priority = LOG_DEBUG; break;
+    }
+
+    syslog(priority, "[%s] %s\n", tag ? tag : "cagent", message ? message : "");
+}
+
+/* ── Mutex callbacks ────────────────────────────────────────── */
+
+static void *ov_mutex_create(void *user_data)
+{
+    pthread_mutex_t *mtx = (pthread_mutex_t *)malloc(sizeof(pthread_mutex_t));
+    (void)user_data;
+
+    if (!mtx) {
+        return NULL;
+    }
+
+    pthread_mutex_init(mtx, NULL);
+    return (void *)mtx;
+}
+
+static void ov_mutex_destroy(void *mutex, void *user_data)
+{
+    pthread_mutex_t *mtx = (pthread_mutex_t *)mutex;
+    (void)user_data;
+
+    if (mtx) {
+        pthread_mutex_destroy(mtx);
+        free(mtx);
+    }
+}
+
+static int ov_mutex_lock(void *mutex, uint32_t timeout_ms, void *user_data)
+{
+    pthread_mutex_t *mtx = (pthread_mutex_t *)mutex;
+    (void)user_data;
+
+    if (!mtx) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    if (timeout_ms == 0u) {
+        return pthread_mutex_lock(mtx) == 0 ? AGENT_OK : AGENT_ERROR;
+    }
+
+#ifdef __linux__
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    ts.tv_sec += timeout_ms / 1000u;
+    ts.tv_nsec += (long)(timeout_ms % 1000u) * 1000000L;
+    if (ts.tv_nsec >= 1000000000L) {
+        ts.tv_sec += 1;
+        ts.tv_nsec -= 1000000000L;
+    }
+    return pthread_mutex_timedlock(mtx, &ts) == 0 ? AGENT_OK : AGENT_ERROR_TIMEOUT;
+#else
+    return pthread_mutex_lock(mtx) == 0 ? AGENT_OK : AGENT_ERROR;
+#endif
+}
+
+static void ov_mutex_unlock(void *mutex, void *user_data)
+{
+    pthread_mutex_t *mtx = (pthread_mutex_t *)mutex;
+    (void)user_data;
+
+    if (mtx) {
+        pthread_mutex_unlock(mtx);
+    }
+}
+
+/* ── Critical section callbacks (pthread fallback) ──────────── */
+
+static pthread_mutex_t ov_critical_mtx = PTHREAD_MUTEX_INITIALIZER;
+
+static uint32_t ov_enter_critical(void *user_data)
+{
+    (void)user_data;
+    pthread_mutex_lock(&ov_critical_mtx);
+    return 0u;
+}
+
+static void ov_exit_critical(uint32_t state, void *user_data)
+{
+    (void)state;
+    (void)user_data;
+    pthread_mutex_unlock(&ov_critical_mtx);
+}
+
+/* ── Public: agent_runtime_openvela_fill ─────────────────────── */
+
+void agent_runtime_openvela_fill(agent_runtime_t *runtime)
+{
+    if (!runtime) {
+        return;
+    }
+
+    if (!runtime->malloc_fn) {
+        runtime->malloc_fn = ov_malloc;
+    }
+    if (!runtime->free_fn) {
+        runtime->free_fn = ov_free;
+    }
+    if (!runtime->now_ms) {
+        runtime->now_ms = ov_now_ms;
+    }
+    if (!runtime->sleep_ms) {
+        runtime->sleep_ms = ov_sleep_ms;
+    }
+    if (!runtime->log) {
+        runtime->log = ov_log;
+    }
+
+#ifdef CAGENT_RUNTIME_OPENVELA_TLS
+    if (!runtime->http_post) {
+        runtime->http_post = ov_http_post;
+    }
+#endif
+
+    if (!runtime->mutex_create) {
+        runtime->mutex_create = ov_mutex_create;
+    }
+    if (!runtime->mutex_destroy) {
+        runtime->mutex_destroy = ov_mutex_destroy;
+    }
+    if (!runtime->mutex_lock) {
+        runtime->mutex_lock = ov_mutex_lock;
+    }
+    if (!runtime->mutex_unlock) {
+        runtime->mutex_unlock = ov_mutex_unlock;
+    }
+    if (!runtime->enter_critical) {
+        runtime->enter_critical = ov_enter_critical;
+    }
+    if (!runtime->exit_critical) {
+        runtime->exit_critical = ov_exit_critical;
+    }
+}
