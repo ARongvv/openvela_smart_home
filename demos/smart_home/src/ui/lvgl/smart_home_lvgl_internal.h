@@ -15,7 +15,7 @@ extern "C" {
 
 #define SMART_HOME_SCR_W 320
 #define SMART_HOME_SCR_H 240
-#define SMART_HOME_NAV_H 40
+#define SMART_HOME_NAV_H 52
 #define SMART_HOME_NAV_BOTTOM_PAD 4
 #define SMART_HOME_PAD_X 8
 #define SMART_HOME_PAD_Y 6
