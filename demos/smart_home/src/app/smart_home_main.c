@@ -13,6 +13,7 @@
 int main(int argc, char *argv[])
 {
     smart_home_agent_app_t app;
+    int wifi_ret;
     int ret;
 
     printf("=== Smart Home Agent Demo ===\n");
@@ -36,11 +37,11 @@ int main(int argc, char *argv[])
      * network is available.
      */
 
-    ret = smart_home_wifi_connect();
-    if (ret < 0) {
+    wifi_ret = smart_home_wifi_connect();
+    if (wifi_ret < 0) {
         syslog(LOG_WARNING, "WiFi connect failed: %d. "
-               "Continuing with existing network.\n", ret);
-        fprintf(stderr, "WiFi connect failed: %d (continuing)\n", ret);
+               "Continuing with existing network.\n", wifi_ret);
+        fprintf(stderr, "WiFi connect failed: %d (continuing)\n", wifi_ret);
     }
 
     ret = smart_home_agent_app_init(&app);
@@ -48,6 +49,7 @@ int main(int argc, char *argv[])
         fprintf(stderr, "smart_home_agent_app_init failed: %d\n", ret);
         return EXIT_FAILURE;
     }
+    smart_home_agent_app_set_wifi_status(&app, wifi_ret);
 
 #ifdef CONFIG_SMART_HOME_DEMO_UI_LVGL
     if (argc > 1) {

@@ -21,16 +21,31 @@ typedef struct {
     uint32_t max_output_tokens;
 } smart_home_model_config_t;
 
+#define SMART_HOME_STATUS_UNKNOWN 1
+
+typedef struct {
+    int wifi_status;
+    int agent_status;
+    int skills_status;
+    int tools_status;
+    int model_status;
+    size_t skills_loaded;
+    char last_error[96];
+} smart_home_system_status_t;
+
 typedef struct {
     agent_t *agent;
     smart_home_state_t device_state;
     smart_home_skill_store_t skill_store;
     smart_home_model_config_t model_config;
+    smart_home_system_status_t system_status;
     uint64_t run_start_ms;
 } smart_home_agent_app_t;
 
 int smart_home_agent_app_init(smart_home_agent_app_t *app);
 void smart_home_agent_app_deinit(smart_home_agent_app_t *app);
+void smart_home_agent_app_set_wifi_status(smart_home_agent_app_t *app,
+                                          int status);
 int smart_home_agent_app_apply_model_config(
     smart_home_agent_app_t *app,
     const smart_home_model_config_t *config);

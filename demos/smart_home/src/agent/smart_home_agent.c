@@ -6,6 +6,7 @@
 #include "../tools/smart_home_tools.h"
 #include "../ui/smart_home_ui.h"
 
+#include <stdio.h>
 #include <string.h>
 
 static const char g_system_prompt[] =
@@ -19,6 +20,35 @@ static const char g_system_prompt[] =
 static uint32_t max_u32(uint32_t a, uint32_t b)
 {
     return a > b ? a : b;
+}
+
+static void smart_home_status_init(smart_home_system_status_t *status)
+{
+    if (!status) {
+        return;
+    }
+
+    memset(status, 0, sizeof(*status));
+    status->wifi_status = SMART_HOME_STATUS_UNKNOWN;
+    status->agent_status = SMART_HOME_STATUS_UNKNOWN;
+    status->skills_status = SMART_HOME_STATUS_UNKNOWN;
+    status->tools_status = SMART_HOME_STATUS_UNKNOWN;
+    status->model_status = SMART_HOME_STATUS_UNKNOWN;
+}
+
+static void smart_home_status_error(smart_home_agent_app_t *app,
+                                    const char *scope,
+                                    int ret)
+{
+    if (!app) {
+        return;
+    }
+
+    snprintf(app->system_status.last_error,
+             sizeof(app->system_status.last_error),
+             "%s failed: %d",
+             scope ? scope : "Subsystem",
+             ret);
 }
 
 static void smart_home_model_config_default(smart_home_model_config_t *config)
@@ -55,31 +85,37 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
     }
 
     memset(app, 0, sizeof(*app));
+    smart_home_status_init(&app->system_status);
     smart_home_device_init(&app->device_state);
     smart_home_skill_store_init(&app->skill_store);
     smart_home_model_config_default(&app->model_config);
 
     app->agent = agent_create_simple("smart_home_agent", g_system_prompt);
     if (!app->agent) {
+        app->system_status.agent_status = AGENT_ERROR_NOMEM;
+        smart_home_status_error(app, "Agent create", AGENT_ERROR_NOMEM);
         return AGENT_ERROR_NOMEM;
     }
 
     ret = smart_home_device_register_context(app->agent, &app->device_state);
     if (ret != AGENT_OK) {
+        app->system_status.agent_status = ret;
+        smart_home_status_error(app, "Device context", ret);
         smart_home_agent_app_deinit(app);
         return ret;
     }
 
     ret = smart_home_skills_register(app->agent, &app->skill_store);
+    app->system_status.skills_status = ret;
+    app->system_status.skills_loaded = app->skill_store.count;
     if (ret != AGENT_OK) {
-        smart_home_agent_app_deinit(app);
-        return ret;
+        smart_home_status_error(app, "Skills", ret);
     }
 
     ret = smart_home_tools_register(app->agent, &app->device_state);
+    app->system_status.tools_status = ret;
     if (ret != AGENT_OK) {
-        smart_home_agent_app_deinit(app);
-        return ret;
+        smart_home_status_error(app, "Tools", ret);
     }
 
     agent_set_event_callback(app->agent,
@@ -98,12 +134,16 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
 
     model = agent_model_openai_create(&model_config);
     if (!model) {
+        app->system_status.model_status = AGENT_ERROR_NOMEM;
+        smart_home_status_error(app, "Model create", AGENT_ERROR_NOMEM);
         smart_home_agent_app_deinit(app);
         return AGENT_ERROR_NOMEM;
     }
 
     ret = agent_set_model_owned(app->agent, model);
     if (ret != AGENT_OK) {
+        app->system_status.model_status = ret;
+        smart_home_status_error(app, "Model bind", ret);
         agent_model_destroy(model);
         smart_home_agent_app_deinit(app);
         return ret;
@@ -111,10 +151,12 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
 
     ret = smart_home_agent_app_apply_model_config(app, &app->model_config);
     if (ret != AGENT_OK) {
+        smart_home_status_error(app, "Model config", ret);
         smart_home_agent_app_deinit(app);
         return ret;
     }
 
+    app->system_status.agent_status = AGENT_OK;
     return AGENT_OK;
 }
 
@@ -131,6 +173,19 @@ void smart_home_agent_app_deinit(smart_home_agent_app_t *app)
     memset(app, 0, sizeof(*app));
 }
 
+void smart_home_agent_app_set_wifi_status(smart_home_agent_app_t *app,
+                                          int status)
+{
+    if (!app) {
+        return;
+    }
+
+    app->system_status.wifi_status = status;
+    if (status < 0) {
+        smart_home_status_error(app, "Network", status);
+    }
+}
+
 int smart_home_agent_app_apply_model_config(
     smart_home_agent_app_t *app,
     const smart_home_model_config_t *config)
@@ -141,16 +196,28 @@ int smart_home_agent_app_apply_model_config(
     int ret;
 
     if (!app || !app->agent || !config) {
+        if (app) {
+            app->system_status.model_status = AGENT_ERROR_INVALID;
+            smart_home_status_error(app, "Model config", AGENT_ERROR_INVALID);
+        }
         return AGENT_ERROR_INVALID;
     }
 
     ret = smart_home_model_config_validate(config, error, sizeof(error));
     if (ret != AGENT_OK) {
+        app->system_status.model_status = ret;
+        strncpy(app->system_status.last_error,
+                error,
+                sizeof(app->system_status.last_error) - 1u);
+        app->system_status.last_error[
+            sizeof(app->system_status.last_error) - 1u] = '\0';
         return ret;
     }
 
     model = agent_get_model(app->agent);
     if (!model) {
+        app->system_status.model_status = AGENT_ERROR_MODEL;
+        smart_home_status_error(app, "Model", AGENT_ERROR_MODEL);
         return AGENT_ERROR_MODEL;
     }
 
@@ -159,16 +226,22 @@ int smart_home_agent_app_apply_model_config(
                                          config->path,
                                          config->port);
     if (ret != AGENT_OK) {
+        app->system_status.model_status = ret;
+        smart_home_status_error(app, "Model backend", ret);
         return ret;
     }
 
     ret = agent_model_openai_set_api_key(model, config->api_key);
     if (ret != AGENT_OK) {
+        app->system_status.model_status = ret;
+        smart_home_status_error(app, "Model API key", ret);
         return ret;
     }
 
     ret = agent_model_openai_set_model(model, config->model);
     if (ret != AGENT_OK) {
+        app->system_status.model_status = ret;
+        smart_home_status_error(app, "Model name", ret);
         return ret;
     }
 
@@ -179,10 +252,13 @@ int smart_home_agent_app_apply_model_config(
                                    : limits.max_output_tokens;
     ret = agent_set_limits(app->agent, &limits);
     if (ret != AGENT_OK) {
+        app->system_status.model_status = ret;
+        smart_home_status_error(app, "Agent limits", ret);
         return ret;
     }
 
     app->model_config = *config;
+    app->system_status.model_status = AGENT_OK;
     return AGENT_OK;
 }
 

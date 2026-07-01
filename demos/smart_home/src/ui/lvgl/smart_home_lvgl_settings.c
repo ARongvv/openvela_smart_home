@@ -5,6 +5,7 @@
 #include "smart_home_lvgl_internal.h"
 #include "images/smart_home_icons.h"
 #include "../../config/smart_home_backends.h"
+#include "../../net/smart_home_wifi.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -272,6 +273,14 @@ static void apply_settings_event(lv_event_t *event)
 
     ret = smart_home_model_config_validate(&config, error, sizeof(error));
     if (ret != AGENT_OK) {
+        if (ui->app) {
+            ui->app->system_status.model_status = ret;
+            strncpy(ui->app->system_status.last_error,
+                    error,
+                    sizeof(ui->app->system_status.last_error) - 1u);
+            ui->app->system_status.last_error[
+                sizeof(ui->app->system_status.last_error) - 1u] = '\0';
+        }
         set_settings_status(ui, error, SMART_HOME_UI_COLOR_DANGER);
         return;
     }
@@ -287,6 +296,250 @@ static void apply_settings_event(lv_event_t *event)
         set_settings_status(ui, message, SMART_HOME_UI_COLOR_DANGER);
     }
     /* No keyboard in NSH mode — nothing to hide. */
+}
+
+static lv_color_t subsystem_status_color(int status)
+{
+    if (status == AGENT_OK || status == SMART_HOME_WIFI_OK) {
+        return SMART_HOME_UI_COLOR_SUCCESS;
+    }
+    if (status == SMART_HOME_STATUS_UNKNOWN) {
+        return SMART_HOME_UI_COLOR_TEXT_MUTED;
+    }
+
+    return SMART_HOME_UI_COLOR_WARNING;
+}
+
+static void create_status_row(lv_obj_t *parent,
+                              const char *name,
+                              const char *value,
+                              lv_color_t value_color)
+{
+    lv_obj_t *row;
+    lv_obj_t *label;
+
+    row = lv_obj_create(parent);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, lv_pct(100), 22);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row,
+                          LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 8, 0);
+
+    label = smart_home_lvgl_label_create(row,
+                                         name,
+                                         SMART_HOME_UI_COLOR_TEXT_SECONDARY,
+                                         12);
+    lv_obj_set_width(label, smart_home_lvgl_compact() ? 72 : 96);
+
+    label = smart_home_lvgl_label_create(row,
+                                         value,
+                                         value_color,
+                                         12);
+    lv_obj_set_flex_grow(label, 1);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+}
+
+static const char *wifi_status_text(int status, char *buffer, size_t size)
+{
+    switch (status) {
+    case SMART_HOME_STATUS_UNKNOWN:
+        return "Not checked";
+    case SMART_HOME_WIFI_OK:
+        return "Online";
+    case SMART_HOME_WIFI_ERR_CONFIG:
+        return "Config missing";
+    case SMART_HOME_WIFI_ERR_ASSOC:
+        return "Association failed";
+    case SMART_HOME_WIFI_ERR_DHCP:
+        return "DHCP failed";
+    case SMART_HOME_WIFI_ERR_DNS:
+        return "DNS failed";
+    default:
+        snprintf(buffer, size, "Unavailable (%d)", status);
+        return buffer;
+    }
+}
+
+static const char *skills_status_text(const smart_home_agent_app_t *app,
+                                      char *buffer,
+                                      size_t size)
+{
+    int status = app ? app->system_status.skills_status :
+                       SMART_HOME_STATUS_UNKNOWN;
+
+    if (status == AGENT_OK) {
+        snprintf(buffer,
+                 size,
+                 "%lu loaded",
+                 (unsigned long)(app ? app->system_status.skills_loaded : 0u));
+        return buffer;
+    }
+    if (status == SMART_HOME_STATUS_UNKNOWN) {
+        return "Not checked";
+    }
+    if (status == AGENT_ERROR_NOTFOUND) {
+        return "Not found";
+    }
+
+    snprintf(buffer, size, "Failed (%d)", status);
+    return buffer;
+}
+
+static const char *simple_agent_status_text(int status,
+                                            const char *ready,
+                                            char *buffer,
+                                            size_t size)
+{
+    if (status == AGENT_OK) {
+        return ready;
+    }
+    if (status == SMART_HOME_STATUS_UNKNOWN) {
+        return "Not checked";
+    }
+
+    snprintf(buffer, size, "Failed (%d)", status);
+    return buffer;
+}
+
+static const char *model_status_text(const smart_home_agent_app_t *app,
+                                     char *buffer,
+                                     size_t size)
+{
+    int status = app ? app->system_status.model_status :
+                       SMART_HOME_STATUS_UNKNOWN;
+
+    if (status == AGENT_OK) {
+        snprintf(buffer,
+                 size,
+                 "Ready (%s)",
+                 app && app->model_config.backend_id[0] ?
+                     app->model_config.backend_id : "custom");
+        return buffer;
+    }
+
+    return simple_agent_status_text(status, "Ready", buffer, size);
+}
+
+static const char *agent_status_text(const smart_home_agent_app_t *app,
+                                     char *buffer,
+                                     size_t size)
+{
+    const smart_home_system_status_t *status;
+
+    if (!app) {
+        return "Not checked";
+    }
+
+    status = &app->system_status;
+    if (status->agent_status != AGENT_OK) {
+        snprintf(buffer, size, "Init failed (%d)", status->agent_status);
+        return buffer;
+    }
+    if (status->skills_status != AGENT_OK ||
+        status->tools_status != AGENT_OK ||
+        status->wifi_status < 0) {
+        return "Degraded";
+    }
+
+    return "Ready";
+}
+
+static lv_color_t agent_status_color(const smart_home_agent_app_t *app)
+{
+    const smart_home_system_status_t *status;
+
+    if (!app) {
+        return SMART_HOME_UI_COLOR_TEXT_MUTED;
+    }
+
+    status = &app->system_status;
+    if (status->agent_status != AGENT_OK) {
+        return SMART_HOME_UI_COLOR_WARNING;
+    }
+    if (status->skills_status != AGENT_OK ||
+        status->tools_status != AGENT_OK ||
+        status->wifi_status < 0) {
+        return SMART_HOME_UI_COLOR_WARNING;
+    }
+
+    return SMART_HOME_UI_COLOR_SUCCESS;
+}
+
+static void create_system_status_card(lv_obj_t *content,
+                                      smart_home_lvgl_t *ui)
+{
+    const smart_home_agent_app_t *app = ui ? ui->app : NULL;
+    const smart_home_system_status_t *status =
+        app ? &app->system_status : NULL;
+    lv_obj_t *card;
+    lv_obj_t *label;
+    char buffer[96];
+    char value[64];
+    int device_count = app ? smart_home_device_count(&app->device_state) : 0;
+
+    card = lv_obj_create(content);
+    lv_obj_set_size(card, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(card, 6, 0);
+    smart_home_lvgl_card_style(card);
+
+    label = smart_home_lvgl_label_create(card,
+                                         "System Status",
+                                         SMART_HOME_UI_COLOR_TEXT_PRIMARY,
+                                         14);
+    lv_obj_set_width(label, lv_pct(100));
+
+    create_status_row(card,
+                      "Network",
+                      wifi_status_text(status ? status->wifi_status :
+                                           SMART_HOME_STATUS_UNKNOWN,
+                                       buffer,
+                                       sizeof(buffer)),
+                      subsystem_status_color(status ? status->wifi_status :
+                                                 SMART_HOME_STATUS_UNKNOWN));
+
+    create_status_row(card,
+                      "Skills",
+                      skills_status_text(app, buffer, sizeof(buffer)),
+                      subsystem_status_color(status ? status->skills_status :
+                                                 SMART_HOME_STATUS_UNKNOWN));
+
+    create_status_row(card,
+                      "Tools",
+                      simple_agent_status_text(status ? status->tools_status :
+                                                   SMART_HOME_STATUS_UNKNOWN,
+                                               "Ready",
+                                               buffer,
+                                               sizeof(buffer)),
+                      subsystem_status_color(status ? status->tools_status :
+                                                 SMART_HOME_STATUS_UNKNOWN));
+
+    create_status_row(card,
+                      "Model API",
+                      model_status_text(app, buffer, sizeof(buffer)),
+                      subsystem_status_color(status ? status->model_status :
+                                                 SMART_HOME_STATUS_UNKNOWN));
+
+    create_status_row(card,
+                      "Agent",
+                      agent_status_text(app, buffer, sizeof(buffer)),
+                      agent_status_color(app));
+
+    snprintf(value, sizeof(value), "%d devices", device_count);
+    create_status_row(card,
+                      "Devices",
+                      value,
+                      SMART_HOME_UI_COLOR_TEXT_SECONDARY);
+
+    if (status && status->last_error[0]) {
+        create_status_row(card,
+                          "Last",
+                          status->last_error,
+                          SMART_HOME_UI_COLOR_WARNING);
+    }
 }
 
 void smart_home_lvgl_build_settings_screen(smart_home_lvgl_t *ui)
@@ -499,6 +752,8 @@ void smart_home_lvgl_build_settings_screen(smart_home_lvgl_t *ui)
                                      12);
     lv_label_set_long_mode(ui->settings_status_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(ui->settings_status_label, lv_pct(100));
+
+    create_system_status_card(content, ui);
 
     ui->settings_keyboard = lv_keyboard_create(screen);
     lv_obj_set_style_pad_all(ui->settings_keyboard, 2, 0);
