@@ -61,6 +61,7 @@ static void agent_done_async_cb(void *data)
         if (ui->chat_status) {
             lv_label_set_text(ui->chat_status,
                               "Done.  (NSH: smart_home \"...\")");
+            lv_obj_clear_flag(ui->chat_status, LV_OBJ_FLAG_HIDDEN);
         }
         /* Force display refresh so the response appears immediately
          * without waiting for a user touch event. */

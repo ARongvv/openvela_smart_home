@@ -712,6 +712,7 @@ void smart_home_lvgl_chat_send_text(smart_home_lvgl_t *ui, const char *text)
     if (ui->chat_status) {
         lv_label_set_text(ui->chat_status,
                           "Asking cAGENT...  (NSH: smart_home \"...\")");
+        lv_obj_clear_flag(ui->chat_status, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -802,13 +803,14 @@ void smart_home_lvgl_build_chat_screen(smart_home_lvgl_t *ui)
     lv_obj_add_flag(ui->chat_keyboard, LV_OBJ_FLAG_HIDDEN);
 
     ui->chat_status = smart_home_lvgl_label_create(screen,
-                                                    "Ready",
+                                                    "",
                                                     SMART_HOME_UI_COLOR_TEXT_SECONDARY,
                                                     12);
     lv_obj_align(ui->chat_status,
                  LV_ALIGN_BOTTOM_MID,
                  0,
                  -SMART_HOME_NAV_H - SMART_HOME_NAV_BOTTOM_PAD - 44);
+    lv_obj_add_flag(ui->chat_status, LV_OBJ_FLAG_HIDDEN);
 
     /* Nav bar */
     smart_home_lvgl_build_nav_bar(screen, ui);

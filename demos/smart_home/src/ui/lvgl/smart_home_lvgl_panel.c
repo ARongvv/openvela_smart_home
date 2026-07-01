@@ -1015,7 +1015,10 @@ static lv_obj_t *create_sensor_entry(lv_obj_t *row,
 {
     int entry_w = smart_home_lvgl_content_w() / 4 - 4;
     lv_obj_t *entry = lv_btn_create(row);
+    lv_obj_t *content;
+    lv_obj_t *icon;
     lv_obj_t *label;
+    const char *icon_name = ICON_TEMP;
 
     lv_obj_remove_style_all(entry);
     lv_obj_set_size(entry, entry_w, smart_home_lvgl_compact() ? 24 : 28);
@@ -1024,11 +1027,37 @@ static lv_obj_t *create_sensor_entry(lv_obj_t *row,
     lv_obj_set_user_data(entry, (void *)(intptr_t)type);
     lv_obj_add_event_cb(entry, env_click_cb, LV_EVENT_CLICKED, ui);
 
-    label = smart_home_lvgl_label_create(entry,
+    if (type == ENV_HUM) {
+        icon_name = ICON_HUMIDITY;
+    } else if (type == ENV_LIGHT) {
+        icon_name = ICON_SUN;
+    }
+
+    content = lv_obj_create(entry);
+    lv_obj_remove_style_all(content);
+    lv_obj_set_size(content, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(content,
+                          LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(content, smart_home_lvgl_compact() ? 3 : 4, 0);
+    lv_obj_center(content);
+
+    icon = smart_home_lvgl_icon_create(content,
+                                       icon_name,
+                                       smart_home_lvgl_compact() ? 14 : 16,
+                                       smart_home_lvgl_compact() ? 14 : 16);
+    if (icon) {
+        lv_obj_set_style_text_color(icon,
+                                    SMART_HOME_UI_COLOR_TEXT_MUTED,
+                                    0);
+    }
+
+    label = smart_home_lvgl_label_create(content,
                                          "",
                                          SMART_HOME_UI_COLOR_TEXT_SECONDARY,
                                          smart_home_lvgl_compact() ? 11 : 12);
-    lv_obj_center(label);
     if (label_out) {
         *label_out = label;
     }
