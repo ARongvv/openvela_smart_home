@@ -70,7 +70,7 @@ lv_obj_t *smart_home_lvgl_label_create(lv_obj_t *parent,
 
 /* ── Icon helpers ─────────────────────────────────────── */
 
-/** Create an lv_image widget from a PNG file. */
+/** Create an icon widget from an LVGL symbol or a PNG filename. */
 lv_obj_t *smart_home_lvgl_icon_create(lv_obj_t *parent,
                                       const char *filename,
                                       int width,

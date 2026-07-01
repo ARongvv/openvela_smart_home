@@ -106,6 +106,20 @@ const lv_font_t *smart_home_lvgl_font(int size)
     return &lv_font_montserrat_20;
 }
 
+static const lv_font_t *smart_home_lvgl_symbol_font(int size)
+{
+    if (size <= 12) {
+        return &lv_font_montserrat_12;
+    }
+    if (size <= 14) {
+        return &lv_font_montserrat_14;
+    }
+    if (size <= 16) {
+        return &lv_font_montserrat_16;
+    }
+    return &lv_font_montserrat_20;
+}
+
 void smart_home_lvgl_set_bg(lv_obj_t *obj, lv_color_t color)
 {
     lv_obj_set_style_bg_color(obj, color, 0);
@@ -150,6 +164,18 @@ static void icon_src_delete_cb(lv_event_t *event)
     free(src);
 }
 
+static int icon_is_lv_symbol(const char *icon)
+{
+    unsigned char first;
+
+    if (!icon || !icon[0]) {
+        return 0;
+    }
+
+    first = (unsigned char)icon[0];
+    return first >= 0x80;
+}
+
 lv_obj_t *smart_home_lvgl_icon_create(lv_obj_t *parent,
                                       const char *filename,
                                       int width,
@@ -163,6 +189,25 @@ lv_obj_t *smart_home_lvgl_icon_create(lv_obj_t *parent,
 
     if (!parent || !filename) {
         return NULL;
+    }
+
+    if (icon_is_lv_symbol(filename)) {
+        int font_size = width > 0 ? width : 16;
+        lv_obj_t *label = lv_label_create(parent);
+
+        if (height > font_size) {
+            font_size = height;
+        }
+
+        lv_label_set_text(label, filename);
+        lv_obj_set_style_text_font(label,
+                                   smart_home_lvgl_symbol_font(font_size),
+                                   0);
+        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+        if (width > 0) {
+            lv_obj_set_width(label, width);
+        }
+        return label;
     }
 
     /* Check file existence via POSIX path (access()) */
@@ -217,6 +262,7 @@ lv_obj_t *smart_home_lvgl_icon_with_text(lv_obj_t *parent,
     icon = smart_home_lvgl_icon_create(cont, filename, icon_w, icon_h);
     if (icon) {
         lv_obj_set_style_margin_bottom(icon, 4, 0);
+        lv_obj_set_style_text_color(icon, text_color, 0);
     }
 
     label = smart_home_lvgl_label_create(cont, text, text_color, text_size);

@@ -1,11 +1,11 @@
 /**
- * smart_home PNG icon filename constants.
+ * smart_home icon constants.
  *
  * Source:  packages/demos/smart_home/res/icons/
  * Deploy:  /data/res/icons/  (via ROMFS or data partition)
  *
- * Icons are loaded at runtime via lv_image_set_src() with file paths.
- * No pre-conversion step required — LVGL PNG decoder handles them.
+ * Icons can be LVGL built-in symbols or PNG filenames loaded at runtime via
+ * lv_image_set_src() with file paths.
  *
  * HOW TO ADD A NEW ICON:
  *   1. Place the .png in res/icons/
@@ -18,14 +18,16 @@
 
 #pragma once
 
+#include <lvgl/lvgl.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* ── Navigation bar ────────────────────────────────────────── */
-#define ICON_NAV_HOME        "icon_nav_home"
+#define ICON_NAV_HOME        LV_SYMBOL_HOME
 #define ICON_NAV_CHAT        "icon_nav_chat"
-#define ICON_NAV_SETTINGS    "icon_nav_settings"
+#define ICON_NAV_SETTINGS    LV_SYMBOL_SETTINGS
 
 /* ── Device type indicators ────────────────────────────────── */
 #define ICON_DEVICE_LIGHT    "icon_device_light"
@@ -38,17 +40,17 @@ extern "C" {
 #define ICON_ROOM_BEDROOM    "icon_room_bedroom"
 
 /* ── Action buttons ────────────────────────────────────────── */
-#define ICON_ADD             "icon_add"
+#define ICON_ADD             LV_SYMBOL_PLUS
 #define ICON_DELETE          "icon_delete"
 #define ICON_BACK            "icon_back"
 #define ICON_CANCEL          "icon_cancel"
 #define ICON_TOGGLE          "icon_toggle"
 
 /* ── Status badges ─────────────────────────────────────────── */
-#define ICON_STATUS_OK       "icon_status_ok"
-#define ICON_STATUS_FAIL     "icon_status_fail"
-#define ICON_LOADING         "icon_loading"
-#define ICON_TOOL            "icon_tool"
+#define ICON_STATUS_OK       LV_SYMBOL_OK
+#define ICON_STATUS_FAIL     LV_SYMBOL_CLOSE
+#define ICON_LOADING         LV_SYMBOL_REFRESH
+#define ICON_TOOL            LV_SYMBOL_SETTINGS
 
 /* ── Sensor strip ──────────────────────────────────────────── */
 #define ICON_TEMP            "icon_temp"
@@ -57,7 +59,7 @@ extern "C" {
 #define ICON_DROP            "icon_drop"
 
 /* ── Settings groups ───────────────────────────────────────── */
-#define ICON_SETTING_AI      "icon_setting_ai"
+#define ICON_SETTING_AI      LV_SYMBOL_SETTINGS
 #define ICON_WIFI            "icon_wifi"
 #define ICON_LANGUAGE        "icon_language"
 
