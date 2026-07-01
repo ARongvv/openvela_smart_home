@@ -195,14 +195,26 @@ const lv_font_t *smart_home_lvgl_embedded_icon_font(const char *icon)
     if (strcmp(icon, SMART_HOME_ICON_COUCH) == 0) {
         return &couch_20;
     }
+    if (strcmp(icon, SMART_HOME_ICON_DEVICE) == 0) {
+        return &device_20;
+    }
     if (strcmp(icon, SMART_HOME_ICON_DROPLET) == 0) {
         return &droplet_20;
+    }
+    if (strcmp(icon, SMART_HOME_ICON_FAN) == 0) {
+        return &fan_20;
     }
     if (strcmp(icon, SMART_HOME_ICON_LIGHT) == 0) {
         return &light_20;
     }
+    if (strcmp(icon, SMART_HOME_ICON_SUN) == 0) {
+        return &sun_20;
+    }
     if (strcmp(icon, SMART_HOME_ICON_TEMPERATURE) == 0) {
         return &temperature_20;
+    }
+    if (strcmp(icon, SMART_HOME_ICON_TOOL) == 0) {
+        return &tool_20;
     }
 
     return NULL;

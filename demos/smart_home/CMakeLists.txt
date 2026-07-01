@@ -25,9 +25,13 @@ if(CONFIG_SMART_HOME_DEMO)
       src/ui/lvgl/icons/bed_20.c
       src/ui/lvgl/icons/chat_20.c
       src/ui/lvgl/icons/couch_20.c
+      src/ui/lvgl/icons/device_20.c
       src/ui/lvgl/icons/droplet_20.c
+      src/ui/lvgl/icons/fan_20.c
       src/ui/lvgl/icons/light_20.c
+      src/ui/lvgl/icons/sun_20.c
       src/ui/lvgl/icons/temperature_20.c
+      src/ui/lvgl/icons/tool_20.c
     )
   endif()
 

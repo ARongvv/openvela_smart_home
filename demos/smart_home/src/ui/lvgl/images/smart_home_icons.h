@@ -37,8 +37,8 @@ extern "C" {
 /* ── Device type indicators ────────────────────────────────── */
 #define ICON_DEVICE_LIGHT    SMART_HOME_ICON_LIGHT
 #define ICON_DEVICE_AC       SMART_HOME_ICON_AC
-#define ICON_DEVICE_FAN      "icon_device_fan"
-#define ICON_DEVICE_GENERIC  "icon_device_generic"
+#define ICON_DEVICE_FAN      SMART_HOME_ICON_FAN
+#define ICON_DEVICE_GENERIC  SMART_HOME_ICON_DEVICE
 
 /* ── Room markers ──────────────────────────────────────────── */
 #define ICON_ROOM_LIVING     SMART_HOME_ICON_COUCH
@@ -55,12 +55,12 @@ extern "C" {
 #define ICON_STATUS_OK       LV_SYMBOL_OK
 #define ICON_STATUS_FAIL     LV_SYMBOL_CLOSE
 #define ICON_LOADING         LV_SYMBOL_REFRESH
-#define ICON_TOOL            LV_SYMBOL_SETTINGS
+#define ICON_TOOL            SMART_HOME_ICON_TOOL
 
 /* ── Sensor strip ──────────────────────────────────────────── */
 #define ICON_TEMP            SMART_HOME_ICON_TEMPERATURE
 #define ICON_HUMIDITY        SMART_HOME_ICON_DROPLET
-#define ICON_SUN             "icon_sun"
+#define ICON_SUN             SMART_HOME_ICON_SUN
 #define ICON_DROP            SMART_HOME_ICON_DROPLET
 
 /* ── Settings groups ───────────────────────────────────────── */
