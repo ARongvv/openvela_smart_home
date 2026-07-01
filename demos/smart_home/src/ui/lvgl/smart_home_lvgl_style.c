@@ -3,6 +3,7 @@
  */
 
 #include "smart_home_lvgl_style.h"
+#include "icons/smart_home_lvgl_icons.h"
 
 #include <nuttx/config.h>
 
@@ -176,6 +177,37 @@ static int icon_is_lv_symbol(const char *icon)
     return first >= 0x80;
 }
 
+const lv_font_t *smart_home_lvgl_embedded_icon_font(const char *icon)
+{
+    if (!icon) {
+        return NULL;
+    }
+
+    if (strcmp(icon, SMART_HOME_ICON_AC) == 0) {
+        return &ac_20;
+    }
+    if (strcmp(icon, SMART_HOME_ICON_BED) == 0) {
+        return &bed_20;
+    }
+    if (strcmp(icon, SMART_HOME_ICON_CHAT) == 0) {
+        return &chat_20;
+    }
+    if (strcmp(icon, SMART_HOME_ICON_COUCH) == 0) {
+        return &couch_20;
+    }
+    if (strcmp(icon, SMART_HOME_ICON_DROPLET) == 0) {
+        return &droplet_20;
+    }
+    if (strcmp(icon, SMART_HOME_ICON_LIGHT) == 0) {
+        return &light_20;
+    }
+    if (strcmp(icon, SMART_HOME_ICON_TEMPERATURE) == 0) {
+        return &temperature_20;
+    }
+
+    return NULL;
+}
+
 lv_obj_t *smart_home_lvgl_icon_create(lv_obj_t *parent,
                                       const char *filename,
                                       int width,
@@ -193,6 +225,7 @@ lv_obj_t *smart_home_lvgl_icon_create(lv_obj_t *parent,
 
     if (icon_is_lv_symbol(filename)) {
         int font_size = width > 0 ? width : 16;
+        const lv_font_t *font = smart_home_lvgl_embedded_icon_font(filename);
         lv_obj_t *label = lv_label_create(parent);
 
         if (height > font_size) {
@@ -201,10 +234,14 @@ lv_obj_t *smart_home_lvgl_icon_create(lv_obj_t *parent,
 
         lv_label_set_text(label, filename);
         lv_obj_set_style_text_font(label,
-                                   smart_home_lvgl_symbol_font(font_size),
+                                   font ? font :
+                                       smart_home_lvgl_symbol_font(font_size),
                                    0);
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
         if (width > 0) {
+            if (font && width < 26) {
+                width = 26;
+            }
             lv_obj_set_width(label, width);
         }
         return label;

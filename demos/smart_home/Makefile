@@ -20,6 +20,13 @@ ifneq ($(CONFIG_SMART_HOME_DEMO),)
     CSRCS   += src/ui/lvgl/smart_home_lvgl_panel.c
     CSRCS   += src/ui/lvgl/smart_home_lvgl_settings.c
     CSRCS   += src/ui/lvgl/smart_home_lvgl_style.c
+    CSRCS   += src/ui/lvgl/icons/ac_20.c
+    CSRCS   += src/ui/lvgl/icons/bed_20.c
+    CSRCS   += src/ui/lvgl/icons/chat_20.c
+    CSRCS   += src/ui/lvgl/icons/couch_20.c
+    CSRCS   += src/ui/lvgl/icons/droplet_20.c
+    CSRCS   += src/ui/lvgl/icons/light_20.c
+    CSRCS   += src/ui/lvgl/icons/temperature_20.c
   endif
   PROGNAME  += smart_home
   PRIORITY  += $(CONFIG_SMART_HOME_DEMO_PRIORITY)
@@ -34,6 +41,7 @@ ifneq ($(CONFIG_SMART_HOME_DEMO),)
   CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/tools
   CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/ui
   CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/ui/lvgl
+  CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/ui/lvgl/icons
   CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/ui/lvgl/images
 endif
 

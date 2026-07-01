@@ -21,6 +21,13 @@ if(CONFIG_SMART_HOME_DEMO)
       src/ui/lvgl/smart_home_lvgl_panel.c
       src/ui/lvgl/smart_home_lvgl_settings.c
       src/ui/lvgl/smart_home_lvgl_style.c
+      src/ui/lvgl/icons/ac_20.c
+      src/ui/lvgl/icons/bed_20.c
+      src/ui/lvgl/icons/chat_20.c
+      src/ui/lvgl/icons/couch_20.c
+      src/ui/lvgl/icons/droplet_20.c
+      src/ui/lvgl/icons/light_20.c
+      src/ui/lvgl/icons/temperature_20.c
     )
   endif()
 
