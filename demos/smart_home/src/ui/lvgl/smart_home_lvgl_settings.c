@@ -368,7 +368,7 @@ void smart_home_lvgl_build_settings_screen(smart_home_lvgl_t *ui)
 
         ui->settings_model_api_toggle =
             smart_home_lvgl_label_create(header,
-                                         "-",
+                                         "+",
                                          SMART_HOME_UI_COLOR_TEXT_SECONDARY,
                                          16);
         lv_obj_set_width(ui->settings_model_api_toggle, 18);
@@ -382,6 +382,7 @@ void smart_home_lvgl_build_settings_screen(smart_home_lvgl_t *ui)
     lv_obj_set_size(model_body, lv_pct(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(model_body, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(model_body, 8, 0);
+    lv_obj_add_flag(model_body, LV_OBJ_FLAG_HIDDEN);
     ui->settings_model_api_body = model_body;
 
     config = ui->app ? &ui->app->model_config : NULL;
