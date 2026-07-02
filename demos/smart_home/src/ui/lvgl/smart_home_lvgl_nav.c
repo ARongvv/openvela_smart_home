@@ -23,7 +23,8 @@ static const char *g_nav_icons[] = {
 static void nav_btn_click(lv_event_t *event)
 {
     smart_home_lvgl_t *ui = (smart_home_lvgl_t *)lv_event_get_user_data(event);
-    int tab = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_target(event));
+    int tab =
+        (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(event));
     lv_obj_t *screens[3];
     int anim;
 
