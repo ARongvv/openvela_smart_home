@@ -43,7 +43,7 @@ static void layout_device_keyboard(smart_home_lvgl_t *ui, int visible)
 static void device_name_input_cb(lv_event_t *event)
 {
     smart_home_lvgl_t *ui = (smart_home_lvgl_t *)lv_event_get_user_data(event);
-    lv_obj_t *target = lv_event_get_target(event);
+    lv_obj_t *target = lv_event_get_current_target(event);
     lv_event_code_t code = lv_event_get_code(event);
 
     if (!ui) {
@@ -147,6 +147,8 @@ static void set_card_content(lv_obj_t *card,
     cont = lv_obj_create(card);
     lv_obj_remove_style_all(cont);
     lv_obj_set_size(cont, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_clear_flag(cont, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(cont, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_opa(cont, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(cont, 0, 0);
     lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_COLUMN);
@@ -664,7 +666,8 @@ static void ensure_control_popup(smart_home_lvgl_t *ui)
 static void card_click_cb(lv_event_t *event)
 {
     smart_home_lvgl_t *ui = (smart_home_lvgl_t *)lv_event_get_user_data(event);
-    int slot = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_target(event));
+    int slot =
+        (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(event));
     smart_home_device_t *device;
     int is_ac;
 
@@ -719,7 +722,8 @@ static void card_click_cb(lv_event_t *event)
 static void env_click_cb(lv_event_t *event)
 {
     smart_home_lvgl_t *ui = (smart_home_lvgl_t *)lv_event_get_user_data(event);
-    int type = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_target(event));
+    int type =
+        (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(event));
     smart_home_state_t *state;
     int min = 0;
     int max = 100;
@@ -1036,6 +1040,8 @@ static lv_obj_t *create_sensor_entry(lv_obj_t *row,
     content = lv_obj_create(entry);
     lv_obj_remove_style_all(content);
     lv_obj_set_size(content, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_clear_flag(content, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(content, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(content, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(content,
                           LV_FLEX_ALIGN_CENTER,
