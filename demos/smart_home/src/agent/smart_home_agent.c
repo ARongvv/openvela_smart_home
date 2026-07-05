@@ -29,7 +29,7 @@ static void smart_home_status_init(smart_home_system_status_t *status)
     }
 
     memset(status, 0, sizeof(*status));
-    status->wifi_status = SMART_HOME_STATUS_UNKNOWN;
+    smart_home_network_status_init(&status->network_status);
     status->agent_status = SMART_HOME_STATUS_UNKNOWN;
     status->skills_status = SMART_HOME_STATUS_UNKNOWN;
     status->tools_status = SMART_HOME_STATUS_UNKNOWN;
@@ -173,16 +173,30 @@ void smart_home_agent_app_deinit(smart_home_agent_app_t *app)
     memset(app, 0, sizeof(*app));
 }
 
-void smart_home_agent_app_set_wifi_status(smart_home_agent_app_t *app,
-                                          int status)
+void smart_home_agent_app_set_network_status(
+    smart_home_agent_app_t *app,
+    const smart_home_network_status_t *status)
 {
     if (!app) {
         return;
     }
 
-    app->system_status.wifi_status = status;
-    if (status < 0) {
-        smart_home_status_error(app, "Network", status);
+    if (status) {
+        app->system_status.network_status = *status;
+    } else {
+        smart_home_network_status_init(&app->system_status.network_status);
+    }
+
+    if (!app->system_status.network_status.online) {
+        int ret = app->system_status.network_status.dns_status;
+
+        if (ret >= 0) {
+            ret = app->system_status.network_status.ip_status;
+        }
+        if (ret >= 0) {
+            ret = app->system_status.network_status.init_status;
+        }
+        smart_home_status_error(app, "Network", ret);
     }
 }
 

@@ -5,6 +5,7 @@ if(CONFIG_SMART_HOME_DEMO)
     src/agent/smart_home_agent.c
     src/config/smart_home_backends.c
     src/device/smart_home_device.c
+    src/net/smart_home_network.c
     src/net/smart_home_wifi.c
     src/skills/smart_home_skill_loader.c
     src/skills/smart_home_skills.c

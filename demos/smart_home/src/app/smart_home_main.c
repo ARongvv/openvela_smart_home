@@ -1,6 +1,6 @@
 #include "../agent/smart_home_agent.h"
 #include "../config/smart_home_config.h"
-#include "../net/smart_home_wifi.h"
+#include "../net/smart_home_network.h"
 #include "../ui/smart_home_ui.h"
 #ifdef CONFIG_SMART_HOME_DEMO_UI_LVGL
 #include "../ui/lvgl/smart_home_lvgl.h"
@@ -13,7 +13,8 @@
 int main(int argc, char *argv[])
 {
     smart_home_agent_app_t app;
-    int wifi_ret;
+    smart_home_network_status_t network_status;
+    int network_ret;
     int ret;
 
     printf("=== Smart Home Agent Demo ===\n");
@@ -31,17 +32,18 @@ int main(int argc, char *argv[])
 #endif
     }
 
-    /* Auto-connect WiFi before initializing the agent.
-     * On platforms without WiFi (e.g. goldfish emulator with Ethernet),
-     * this may fail — continue anyway and let the HTTP layer use whatever
-     * network is available.
+    /* Initialize the platform network before initializing the agent.
+     * ESP32-S3 uses Wi-Fi (wlan0), while goldfish uses Ethernet (eth0).
+     * Continue on failure so the UI can still show diagnostics.
      */
 
-    wifi_ret = smart_home_wifi_connect();
-    if (wifi_ret < 0) {
-        syslog(LOG_WARNING, "WiFi connect failed: %d. "
-               "Continuing with existing network.\n", wifi_ret);
-        fprintf(stderr, "WiFi connect failed: %d (continuing)\n", wifi_ret);
+    network_ret = smart_home_network_init(&network_status);
+    if (network_ret < 0) {
+        syslog(LOG_WARNING, "Network init failed: %d. "
+               "Continuing with existing network.\n", network_ret);
+        fprintf(stderr,
+                "Network init failed: %d (continuing)\n",
+                network_ret);
     }
 
     ret = smart_home_agent_app_init(&app);
@@ -49,7 +51,7 @@ int main(int argc, char *argv[])
         fprintf(stderr, "smart_home_agent_app_init failed: %d\n", ret);
         return EXIT_FAILURE;
     }
-    smart_home_agent_app_set_wifi_status(&app, wifi_ret);
+    smart_home_agent_app_set_network_status(&app, &network_status);
 
 #ifdef CONFIG_SMART_HOME_DEMO_UI_LVGL
     if (argc > 1) {

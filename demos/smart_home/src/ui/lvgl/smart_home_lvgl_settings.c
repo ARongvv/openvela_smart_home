@@ -5,6 +5,7 @@
 #include "smart_home_lvgl_internal.h"
 #include "images/smart_home_icons.h"
 #include "../../config/smart_home_backends.h"
+#include "../../net/smart_home_network.h"
 #include "../../net/smart_home_wifi.h"
 
 #include <stdio.h>
@@ -342,13 +343,77 @@ static void create_status_row(lv_obj_t *parent,
     lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
 }
 
-static const char *wifi_status_text(int status, char *buffer, size_t size)
+static int network_status_checked(const smart_home_network_status_t *network)
 {
-    switch (status) {
-    case SMART_HOME_STATUS_UNKNOWN:
+    return network &&
+           network->init_status != SMART_HOME_NETWORK_STATUS_UNKNOWN;
+}
+
+static lv_color_t network_status_color(
+    const smart_home_network_status_t *network)
+{
+    if (!network_status_checked(network)) {
+        return SMART_HOME_UI_COLOR_TEXT_MUTED;
+    }
+
+    return network->online ? SMART_HOME_UI_COLOR_SUCCESS :
+                             SMART_HOME_UI_COLOR_WARNING;
+}
+
+static const char *network_status_text(
+    const smart_home_network_status_t *network,
+    char *buffer,
+    size_t size)
+{
+    const char *ifname = network && network->ifname ? network->ifname : "-";
+
+    if (!network_status_checked(network)) {
         return "Not checked";
+    }
+
+    if (network->online) {
+        snprintf(buffer, size, "Online (%s)", ifname);
+        return buffer;
+    }
+
+    if (network->ip_status == SMART_HOME_NETWORK_ERR_NO_IP) {
+        snprintf(buffer, size, "No IP (%s)", ifname);
+        return buffer;
+    }
+
+    if (network->ip_status == SMART_HOME_NETWORK_ERR_DHCP) {
+        snprintf(buffer, size, "DHCP failed (%s)", ifname);
+        return buffer;
+    }
+
+    if (network->dns_status == SMART_HOME_NETWORK_ERR_DNS) {
+        snprintf(buffer, size, "DNS failed (%s)", ifname);
+        return buffer;
+    }
+
+    snprintf(buffer, size, "Offline (%s)", ifname);
+    return buffer;
+}
+
+static const char *wifi_status_text(
+    const smart_home_network_status_t *network,
+    char *buffer,
+    size_t size)
+{
+    int status;
+
+    if (!network_status_checked(network)) {
+        return "Not checked";
+    }
+
+    if (network->backend != SMART_HOME_NETWORK_BACKEND_WIFI) {
+        return "N/A";
+    }
+
+    status = network->init_status;
+    switch (status) {
     case SMART_HOME_WIFI_OK:
-        return "Online";
+        return "Associated";
     case SMART_HOME_WIFI_ERR_CONFIG:
         return "Config missing";
     case SMART_HOME_WIFI_ERR_ASSOC:
@@ -358,9 +423,21 @@ static const char *wifi_status_text(int status, char *buffer, size_t size)
     case SMART_HOME_WIFI_ERR_DNS:
         return "DNS failed";
     default:
-        snprintf(buffer, size, "Unavailable (%d)", status);
+        snprintf(buffer, size, "Failed (%d)", status);
         return buffer;
     }
+}
+
+static lv_color_t wifi_status_color(const smart_home_network_status_t *network)
+{
+    if (!network_status_checked(network) ||
+        network->backend != SMART_HOME_NETWORK_BACKEND_WIFI) {
+        return SMART_HOME_UI_COLOR_TEXT_MUTED;
+    }
+
+    return network->init_status == SMART_HOME_WIFI_OK ?
+               SMART_HOME_UI_COLOR_SUCCESS :
+               SMART_HOME_UI_COLOR_WARNING;
 }
 
 static const char *skills_status_text(const smart_home_agent_app_t *app,
@@ -440,7 +517,8 @@ static const char *agent_status_text(const smart_home_agent_app_t *app,
     }
     if (status->skills_status != AGENT_OK ||
         status->tools_status != AGENT_OK ||
-        status->wifi_status < 0) {
+        (network_status_checked(&status->network_status) &&
+         !status->network_status.online)) {
         return "Degraded";
     }
 
@@ -461,7 +539,8 @@ static lv_color_t agent_status_color(const smart_home_agent_app_t *app)
     }
     if (status->skills_status != AGENT_OK ||
         status->tools_status != AGENT_OK ||
-        status->wifi_status < 0) {
+        (network_status_checked(&status->network_status) &&
+         !status->network_status.online)) {
         return SMART_HOME_UI_COLOR_WARNING;
     }
 
@@ -494,12 +573,28 @@ static void create_system_status_card(lv_obj_t *content,
 
     create_status_row(card,
                       "Network",
-                      wifi_status_text(status ? status->wifi_status :
-                                           SMART_HOME_STATUS_UNKNOWN,
+                      network_status_text(status ? &status->network_status :
+                                                   NULL,
+                                          buffer,
+                                          sizeof(buffer)),
+                      network_status_color(status ? &status->network_status :
+                                                    NULL));
+
+    create_status_row(card,
+                      "Platform",
+                      status ?
+                          smart_home_network_platform_name(
+                              status->network_status.platform) :
+                          "Unknown",
+                      SMART_HOME_UI_COLOR_TEXT_SECONDARY);
+
+    create_status_row(card,
+                      "Wi-Fi",
+                      wifi_status_text(status ? &status->network_status : NULL,
                                        buffer,
                                        sizeof(buffer)),
-                      subsystem_status_color(status ? status->wifi_status :
-                                                 SMART_HOME_STATUS_UNKNOWN));
+                      wifi_status_color(status ? &status->network_status :
+                                                 NULL));
 
     create_status_row(card,
                       "Skills",

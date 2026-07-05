@@ -7,6 +7,7 @@ ifneq ($(CONFIG_SMART_HOME_DEMO),)
   CSRCS     += src/agent/smart_home_agent.c
   CSRCS     += src/config/smart_home_backends.c
   CSRCS     += src/device/smart_home_device.c
+  CSRCS     += src/net/smart_home_network.c
   CSRCS     += src/net/smart_home_wifi.c
   CSRCS     += src/skills/smart_home_skill_loader.c
   CSRCS     += src/skills/smart_home_skills.c

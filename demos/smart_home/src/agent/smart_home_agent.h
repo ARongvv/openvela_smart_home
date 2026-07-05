@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../device/smart_home_device.h"
+#include "../net/smart_home_network.h"
 #include "../skills/smart_home_skill_loader.h"
 
 #include <stddef.h>
@@ -24,7 +25,7 @@ typedef struct {
 #define SMART_HOME_STATUS_UNKNOWN 1
 
 typedef struct {
-    int wifi_status;
+    smart_home_network_status_t network_status;
     int agent_status;
     int skills_status;
     int tools_status;
@@ -44,8 +45,9 @@ typedef struct {
 
 int smart_home_agent_app_init(smart_home_agent_app_t *app);
 void smart_home_agent_app_deinit(smart_home_agent_app_t *app);
-void smart_home_agent_app_set_wifi_status(smart_home_agent_app_t *app,
-                                          int status);
+void smart_home_agent_app_set_network_status(
+    smart_home_agent_app_t *app,
+    const smart_home_network_status_t *status);
 int smart_home_agent_app_apply_model_config(
     smart_home_agent_app_t *app,
     const smart_home_model_config_t *config);
