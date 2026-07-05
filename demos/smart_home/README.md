@@ -60,12 +60,17 @@ src/
     smart_home_tools.h
 
   skills/
-    smart_home_skills.c    注入模型上下文的领域策略
+    smart_home_skill_loader.c  从 /data/res/skills 加载 Markdown Skill
+    smart_home_skills.c        注册 Skill 和 read_skill 工具
     smart_home_skills.h
 
   device/
     smart_home_device.c    虚拟家居状态和场景执行
     smart_home_device.h
+
+  net/
+    smart_home_network.c   区分模拟器 eth0 与真机 wlan0
+    smart_home_wifi.c      ESP32-S3 Wi-Fi/WAPI 连接
 
   ui/
     smart_home_ui.c        终端交互循环和 cAGENT 事件时间线
@@ -80,7 +85,8 @@ src/
       smart_home_lvgl_style.c      颜色、卡片样式、可选字体资源
 
   config/
-    smart_home_config.h    host/model/key、session id 和 buffer 大小
+    smart_home_backends.c  DeepSeek/Kimi/Qwen/OpenAI 等后端 preset
+    smart_home_config.h    默认 host/model/key、session id 和 buffer 大小
 ```
 
 ## 分层边界
@@ -117,7 +123,7 @@ LVGL 的三屏职责固定为：
 
 ## 工具
 
-当前注册 8 个 LLM 可见工具：
+当前注册的 LLM 可见工具包括：
 
 | 工具 | 用途 |
 |------|------|
@@ -129,6 +135,7 @@ LVGL 的三屏职责固定为：
 | `set_timer` | 创建 demo 定时器或提醒 |
 | `list_timers` | 查询当前 demo 定时器 |
 | `cancel_timer` | 按 id 取消 demo 定时器 |
+| `read_skill` | 按 Skill 名称读取 `/data/res/skills/` 中的完整策略 |
 
 `get_weather` 当前返回结构化的模拟天气数据，便于展示 Agent 如何把室外天气和室内设备控制结合起来。
 `set_timer`/`list_timers`/`cancel_timer` 当前使用 demo 内存表记录 timer，不依赖后台 cron service，
@@ -150,12 +157,18 @@ assistant: 已进入睡眠模式...
 
 ## Skills
 
-demo 注册两个 Skill：
+demo 从 `/data/res/skills/` 加载 Markdown Skill，并注册 `read_skill` 只读工具用于按需读取完整策略。
+当前资源目录包含：
 
-- `smart_home_scenes`: 场景映射和预期设备变更
-- `smart_home_safety`: 亮度/温度上下限和安全准则
+| Skill | 用途 |
+|-------|------|
+| `smart_home_device_control` | 灯光、空调和设备目录的控制策略 |
+| `smart_home_safety` | 亮度、温度和安全边界 |
+| `smart_home_scenes` | 睡眠、电影、离家、回家等场景映射 |
+| `smart_home_timer` | demo 定时器/提醒的行为边界 |
+| `smart_home_weather` | 模拟天气与家居调节建议 |
 
-模型在决定调用 `run_scene`、`set_light`、`set_ac` 或 `get_home_status` 时可参考这些 Skill。
+模型在决定调用 `run_scene`、`set_light`、`set_ac`、`get_home_status`、timer/weather 工具或需要补充策略时，可通过 `read_skill` 参考这些 Skill。
 
 ## 设备模型
 
@@ -197,76 +210,27 @@ Panel 页支持：
 
 场景在 `src/device/smart_home_device.c` 中实现。
 
-## 环境准备
+## 构建与运行
 
-smart_home demo 依赖 openvela 操作系统和 cAGENT Agent 框架，推荐在 QEMU
-模拟器上开发调试。
+smart_home 当前维护两条主要运行路径：
 
-### 系统要求
+| 平台 | 构建配置 | 网络 | 资源部署 |
+|------|----------|------|----------|
+| Goldfish 模拟器 | `vendor/openvela/boards/vela/configs/goldfish-smart_home/` | Ethernet `eth0` | ADB 推送到 `/data/res/` |
+| ESP32-S3-BOX-3 | `vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/` | Wi-Fi `wlan0` | LittleFS data 镜像烧录 |
 
-- **宿主机**：Linux (Ubuntu 20.04+ / Debian 11+)，x86_64 或 ARM64
-- **编译器**：aarch64-none-elf-gcc (openvela toolchain)
-- **模拟器**：QEMU goldfish-arm64 (openvela 内置脚本 `./emulator.sh`)
-- **ADB**：Android Debug Bridge (可单独安装或使用 openvela 预编译版本)
-- **磁盘空间**：~8 GB (源码 + 构建产物)
+详细排障、跨平台切换和历史问题见 [docs/dual-platform-guide.md](docs/dual-platform-guide.md)。README 只保留常用流程。
 
-### 获取 openvela
+### 环境要求
 
-```bash
-# 克隆 openvela 主仓库
-git clone https://github.com/open-vela/openvela.git
-cd openvela
+- Linux 主机，已完成 openvela 工具链安装和 `source build/envsetup.sh`。
+- Goldfish 需要 QEMU/emulator、ADB 和 `aarch64-none-elf-gcc`。
+- ESP32-S3-BOX-3 需要 `esptool`、串口工具和 Xtensa/ESP32-S3 构建依赖。
+- cAGENT 位于 `packages/cAGENT/`，由 openvela 子模块提供。
 
-# 初始化子模块（包括 cAGENT）
-git submodule update --init --recursive
-```
+### API Key
 
-cAGENT 位于 `packages/cAGENT/`，作为 openvela 的子模块自动拉取，
-无需单独安装。
-
-### 构建配置
-
-首次构建 goldfish-arm64 模拟器：
-
-```bash
-# 配置 goldfish-arm64 模拟器
-./build.sh vendor/openvela/boards/vela/configs/goldfish-arm64-v8a-ap menuconfig
-```
-
-在 menuconfig 中确认或启用以下配置：
-
-| 配置项 | 值 | 说明 |
-|--------|-----|------|
-| `CONFIG_SMART_HOME_DEMO` | `y` | 启用 smart_home demo |
-| `CONFIG_CAGENT` | `y` | 启用 cAGENT 核心库 (由 SMART_HOME_DEMO 自动选中) |
-| `CONFIG_CAGENT_MODEL_OPENAI` | `y` | OpenAI-compatible 模型 provider |
-| `CONFIG_CAGENT_RUNTIME_OPENVELA` | `y` | openvela/NuttX 平台 runtime |
-| `CONFIG_CAGENT_RUNTIME_OPENVELA_TLS` | `y` | mbedTLS HTTPS 支持 |
-| `CONFIG_LV_USE_FREETYPE` | `y` | FreeType 字体渲染 (CJK 支持) |
-| `CONFIG_LIB_PNG` | `y` | PNG 解码库 |
-| `CONFIG_LV_USE_LIBPNG` 或 `CONFIG_LV_USE_LODEPNG` | `y` | LVGL PNG 解码器 |
-| `CONFIG_SYSTEM_ADBD` | `y` | ADB 守护进程 (资源推送) |
-
-UI 后端二选一：
-
-| 配置项 | 说明 |
-|--------|------|
-| `CONFIG_SMART_HOME_DEMO_UI_CONSOLE=y` | 终端 UI (默认，可运行) |
-| `CONFIG_SMART_HOME_DEMO_UI_LVGL=y` | LVGL 圆屏 UI (产品方向) |
-
-### 构建
-
-```bash
-# 完整构建
-./build.sh vendor/openvela/boards/vela/configs/goldfish-arm64-v8a-ap/ -j$(nproc)
-
-# 如需清理后重新构建
-./build.sh vendor/openvela/boards/vela/configs/goldfish-arm64-v8a-ap/ distclean -j$(nproc)
-```
-
-### API Key 准备
-
-修改 `src/config/smart_home_config.h` 中的默认后端配置：
+默认后端在 `src/config/smart_home_config.h`：
 
 ```c
 #define SMART_HOME_DEMO_HOST    "api.deepseek.com"
@@ -276,156 +240,201 @@ UI 后端二选一：
 #define SMART_HOME_DEMO_MODEL   "deepseek-v4-flash"
 ```
 
-`API_KEY` 从对应服务商获取（DeepSeek / Kimi / 通义千问 等）。
-运行时可在 LVGL 设置页选择 DeepSeek、Kimi、Qwen、OpenAI 或 Custom 后端。
-选择 preset 会自动填充 host/path/port/model，但不会覆盖 API key；点击 Apply 后下一次
-Agent 调用生效，不需重新编译。
+调试阶段也可以在 LVGL Settings 页的 `Model API` 中运行时填写 API key、host、path、port、model、timeout 和 max output tokens。选择 preset 会自动填充 host/path/port/model，但不会覆盖 API key。
 
-### 资源部署
+不要把真实 API key 提交到 Git；已经暴露过的 key 应在服务商后台吊销并重新生成。后续产品化建议接入平台安全存储，不建议把 key 持久化到普通 JSON 文件。
 
-PNG 图标和 MiSans 字体文件存放在 `res/` 目录下，需推送到设备：
+### 资源路径
+
+运行时统一读取：
+
+```text
+/data/res/
+  skills/*.md
+  icons/*.png
+  fonts/MiSans-Normal.ttf   # 可选，英文 UI 可回退到内置 Montserrat
+```
+
+`CONFIG_SMART_HOME_DEMO_DATA_ROOT` 默认是 `/data`。Skill loader 会优先读取 `/data/res/skills`，并兼容 `/data/res/res/skills` fallback；LVGL 图标默认读取 `/data/res/icons`，也兼容 `/data/res/res/icons` fallback。
+
+Goldfish 推送资源：
 
 ```bash
-# 通过 ADB (QEMU 启动后)
-adb push apps/packages/demos/smart_home/res/icons/. /data/res/icons/
-adb push apps/packages/demos/smart_home/res/fonts/. /data/res/fonts/
-```
-
-详见 [运行](#运行) 节的完整启动流程。
-
-## 运行
-
-修改 `src/config/smart_home_config.h` 中的 API key 和 model，编译后在 openvela 上运行：
-
-```sh
-
-
-# 在 QEMU NSH 中启动 ADB 守护进程
-adbd &
-
-# 回到 Linux 终端，连接并推送资源
-adb connect localhost:5555
-adb shell mkdir -p /data/res/icons /data/res/fonts
-adb push apps/packages/demos/smart_home/res/icons/. /data/res/icons/
-adb push apps/packages/demos/smart_home/res/fonts/. /data/res/fonts/
-adb push apps/packages/demos/smart_home/res/skills/. /data/res/skills/
-
 adb push apps/packages/demos/smart_home/res /data/
-
-# QEMU NSH 中启动 LVGL UI（后台）
-ifup eth0
-renew eth0
-smart_home &
-
-# 从 NSH 命令行发送消息，驱动 Agent 并更新 LVGL 面板和对话气泡
-smart_home "我要睡觉了"
-smart_home "打开客厅灯，亮度 35%"
 ```
 
-LVGL Panel 支持模拟家庭环境变化。点击 `Temp`、`Humidity`、`Light` 三个环境卡片，
-可以修改虚拟传感器值。环境值会进入 `get_home_status` 和 cAGENT context，Agent
-可以基于新的温度、湿度、环境光状态决定是否调用灯光或空调工具。环境值代表传感器
-输入，不提供 LLM-visible `set_environment` 工具。
+ESP32-S3-BOX-3 生成并烧录 LittleFS data 镜像：
 
-终端 UI 模式使用 NSH 终端输入，支持多轮对话：
+```bash
+WITH_ICONS=1 bash contest2026_031_niudanxianqianchong/scripts/make_box3_littlefs_data_image.sh
+esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
+  write-flash 0xe00000 out/box3_littlefs_data/data_lfs.bin
+```
+
+### Goldfish 模拟器
+
+构建：
+
+```bash
+cd /home/arongw/openvela
+source build/envsetup.sh
+
+# 首次构建或从 ESP32-S3 切换到 Goldfish 时建议清干净
+make -C nuttx distclean
+
+./build.sh vendor/openvela/boards/vela/configs/goldfish-smart_home/ -j$(nproc)
+```
+
+如果使用 in-tree `build.sh`，模拟器启动目录需要包含 `nuttx`、`.config` 和 `vela_*.bin`：
+
+```bash
+mkdir -p cmake_out/vela_goldfish-arm64-v8a-ap
+cp nuttx/.config cmake_out/vela_goldfish-arm64-v8a-ap/
+cp nuttx/vela_*.bin cmake_out/vela_goldfish-arm64-v8a-ap/
+ln -sf ../../nuttx/nuttx cmake_out/vela_goldfish-arm64-v8a-ap/nuttx
+
+./emulator.sh cmake_out/vela_goldfish-arm64-v8a-ap
+```
+
+也可以用 CMake 构建直接生成对应目录：
+
+```bash
+./build.sh vendor/openvela/boards/vela/configs/goldfish-smart_home/ --cmake -j$(nproc)
+./emulator.sh cmake_out/vela_goldfish-arm64-v8a-ap
+```
+
+启动后在 NSH 中联网和运行：
+
+```text
+goldfish-armv8a-ap> ifup eth0
+goldfish-armv8a-ap> renew eth0
+goldfish-armv8a-ap> smart_home "打开客厅灯，亮度35%"
+goldfish-armv8a-ap> smart_home
+```
+
+无参数运行进入 LVGL UI；带参数运行会直接执行一次请求，适合命令行验证。System Status 会把模拟器显示为 `Platform: Simulator`、`Network: Online (eth0)`、`Wi-Fi: N/A`。
+
+### ESP32-S3-BOX-3 真机
+
+构建和烧录：
+
+```bash
+cd /home/arongw/openvela
+source build/envsetup.sh
+
+# 日常重构建可只删 .config；跨架构切换时请 distclean
+rm -f nuttx/.config
+
+./build.sh \
+  vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/ \
+  -j$(nproc)
+
+cd nuttx
+make flash ESPTOOL_PORT=/dev/ttyACM0 ESPTOOL_BAUD=921600
+cd ..
+```
+
+首次构建 ESP32-S3-BOX-3 时 HAL 可能需要补丁脚本；详见 [docs/dual-platform-guide.md](docs/dual-platform-guide.md#63-esp-hal-补丁)。
+
+板端 Wi-Fi 和运行：
+
+```text
+nsh> ifup wlan0
+nsh> wapi psk wlan0 88888888 3
+nsh> wapi essid wlan0 123 1
+nsh> renew wlan0
+
+nsh> smart_home
+nsh> smart_home "打开客厅灯，亮度35%"
+```
+
+真机 System Status 会把平台显示为 `ESP32-S3 Wi-Fi`，网络行显示当前可达性，例如 `Online (wlan0)` 或 `DNS failed (wlan0)`；Wi-Fi 行只显示真机无线关联细节。
+
+### UI 模式
+
+UI 后端是编译期 choice：
+
+| 配置项 | 说明 |
+|--------|------|
+| `CONFIG_SMART_HOME_DEMO_UI_CONSOLE=y` | 终端 UI，进入 `home>` 交互循环 |
+| `CONFIG_SMART_HOME_DEMO_UI_LVGL=y` | LVGL 面板/对话/设置三屏 UI |
+
+编译 LVGL 后，无参数 `smart_home` 启动图形 UI；带参数 `smart_home "..."` 会走一次性请求路径，便于在 NSH 中快速验证 Agent。编译 Console 后，无参数进入终端交互。
+
+LVGL Panel 支持模拟家庭环境变化。点击 `Temp`、`Humidity`、`Light` 三个环境入口可以修改虚拟传感器值。环境值会进入 `get_home_status` 和 cAGENT context，Agent 可以基于新的温度、湿度、环境光状态决定是否调用灯光或空调工具。环境值代表传感器输入，不提供 LLM-visible `set_environment` 工具。
+
+终端 UI 本地命令：
 
 ```text
 home> env
 environment: Temp 26C | Hum 45% | Light 300lx
 home> env temp 31
-environment: Temp 31C | Hum 45% | Light 300lx
+home> env hum 60
 home> env light 30
-environment: Temp 31C | Hum 45% | Light 30lx
 home> 打开客厅灯，亮度 35%
-home> 我要看电影
-home> 上海今天天气怎么样
 home> 10 分钟后提醒我关灯
 home> quit
 ```
 
-`env temp <0-45>`、`env hum <0-100>`、`env light <0-1000>` 是 demo 本地命令，
-只修改模拟传感器状态，不经过 LLM 工具调用。
+`env temp <0-45>`、`env hum <0-100>`、`env light <0-1000>` 只修改模拟传感器状态，不经过 LLM 工具调用。
 
-LVGL UI 使用相同的 `smart_home_agent_app_t`。当通过 NSH 命令行执行
-`smart_home "..."` 时：
+### Kconfig 关键项
 
-1. `smart_home_main` 完成 Agent 和 LVGL 初始化
-2. 用户输入在 `lvgl_run` 入口处通过 `smart_home_lvgl_chat_send_text()` 投递到 worker 线程
-3. worker 调用 `agent_run()`，event callback 通过 `lv_async_call()` 将气泡、工具卡片、错误信息推送到 LVGL 对话界面
-4. Chat 页也提供 LVGL 输入框和软键盘，可在模拟器里点击输入框后输入并发送
-
-Chat 屏幕底部有输入栏和状态文本，显示当前请求状态（`Asking cAGENT ...` 或 `Done`）。
-模拟器中可以使用 LVGL 软键盘与 Agent 对话；宿主机物理键盘是否能直接输入到
-LVGL 取决于 openvela 的 input device/uinput 配置。
-
-图标部署：25 张 PNG 源文件存放在 `res/icons/`。推荐将图标直接推送到
-`/data/res/icons/`，字体推送到 `/data/res/fonts/`。如果使用
-`adb push apps/packages/demos/smart_home/res/ /data/res/`，ADB 会把资源放到
-`/data/res/res/icons/`；当前 LVGL UI 会自动 fallback 到这个路径，但推荐部署路径
-仍是 `/data/res/icons/`。
-
-LVGL Chat 页按当前 display 的短边作为方形工作区进行布局。用户消息靠右显示，
-Agent 回复、工具调用卡片和错误信息靠左显示，更接近常见聊天窗口。
-
-LVGL UI 的默认界面文案使用英文，避免最小 demo 依赖 CJK 字体资源。
-如果后续需要中文或其他本地化文案，可以通过 FreeType 加载 MiSans，
-默认字体路径为：
+`CONFIG_SMART_HOME_DEMO` 会自动选择 cAGENT 核心库、OpenAI-compatible model provider 和 openvela TLS runtime。常见关键项如下：
 
 ```text
-CONFIG_SMART_HOME_DEMO_DATA_ROOT /res/fonts/MiSans-Normal.ttf
-```
-
-默认 `CONFIG_SMART_HOME_DEMO_DATA_ROOT="/data"`，也就是
-`/data/res/fonts/MiSans-Normal.ttf`。如果字体不存在，UI 会回退到 LVGL
-内置 Montserrat 字体；当前英文界面仍可正常显示。
-
-PNG 图标从 `CONFIG_SMART_HOME_DEMO_UI_LVGL_ICONS` 加载，默认路径为
-`/data/res/icons`。源码资源位于 `res/icons/`，需要随镜像或 data partition
-部署到目标路径；LVGL UI 依赖 `LV_USE_LIBPNG` 或 `LV_USE_LODEPNG` 解码 PNG。
-
-Markdown Skill 示例资源位于 `res/skills/`。当前 demo 仍使用 C 代码内置 Skill 注册，
-这些 Markdown 文件用于后续文件式 Skill loader，格式为 front matter 加正文：
-`name`、`description`、`priority`、`flags` 描述元数据，正文为完整策略。
-
-## Kconfig
-
-smart_home demo 依赖 openvela 平台和 cAGENT 框架。以下为可运行的最小配置：
-
-```text
-# ── openvela / 网络 ──
-CONFIG_ETC_ROMFS=y
-CONFIG_FS_ROMFS=y
-CONFIG_SYSTEM_ADBD=y            # ADB 守护进程 (资源推送)
-
-# ── cAGENT ──
-CONFIG_CAGENT=y                 # 由 SMART_HOME_DEMO 自动选中
-CONFIG_CAGENT_MODEL_OPENAI=y
-CONFIG_CAGENT_RUNTIME_OPENVELA=y
-CONFIG_CAGENT_RUNTIME_OPENVELA_TLS=y
-
-# ── smart_home demo ──
 CONFIG_SMART_HOME_DEMO=y
 CONFIG_SMART_HOME_DEMO_DATA_ROOT="/data"
-CONFIG_SMART_HOME_DEMO_UI_LVGL_ICONS="/data/res/icons"
-
-# UI 二选一
-CONFIG_SMART_HOME_DEMO_UI_CONSOLE=y   # 终端 UI (默认, 可运行)
-# CONFIG_SMART_HOME_DEMO_UI_LVGL=y    # LVGL 圆屏 UI
-
-# ── LVGL + 字体 (LVGL 模式) ──
-CONFIG_GRAPHICS_LVGL=y
-CONFIG_LV_USE_FREETYPE=y        # CJK 字体支持
-CONFIG_LIB_FREETYPE=y
-CONFIG_LIB_PNG=y                # PNG 图标解码
-CONFIG_LV_USE_LIBPNG=y
-CONFIG_LV_USE_LODEPNG=y
+CONFIG_CAGENT_MODEL_OPENAI=y
+CONFIG_CAGENT_RUNTIME_OPENVELA_TLS=y
 ```
 
-`CONFIG_SMART_HOME_DEMO` 自动通过 `select` 拉取 cAGENT 核心库和模型 provider。
-`CONFIG_SMART_HOME_DEMO_DATA_ROOT` 指定资源文件查找根目录（字体、图标的父目录）。
-终端 UI (`CONSOLE`) 可在 NSH 中直接运行，LVGL UI 需要额外的图形依赖。
+Goldfish 侧通常使用 Ethernet，不需要 ESP32-S3 Wi-Fi/WAPI：
 
-构建前在 menuconfig 中确认以上配置项均已启用。详见 [环境准备](#环境准备) 节。
+```text
+CONFIG_SMART_HOME_DEMO_UI_CONSOLE=y
+# CONFIG_ESP32S3_WIFI is not set
+# CONFIG_WIRELESS_WAPI is not set
+```
+
+ESP32-S3-BOX-3 LVGL 真机侧需要显示、触摸、Wi-Fi、LittleFS data 分区：
+
+```text
+CONFIG_SMART_HOME_DEMO_UI_LVGL=y
+CONFIG_BOARD_LATE_INITIALIZE=y
+CONFIG_BOARDCTL=y
+CONFIG_GRAPHICS_LVGL=y
+CONFIG_LV_COLOR_16_SWAP=y
+CONFIG_LV_USE_NUTTX_LCD=y
+CONFIG_LV_USE_NUTTX_TOUCHSCREEN=y
+CONFIG_LV_USE_LODEPNG=y
+CONFIG_LV_USE_FS_POSIX=y
+CONFIG_LV_FS_POSIX_LETTER=65
+CONFIG_ESP32S3_WIFI=y
+CONFIG_WIRELESS_WAPI=y
+CONFIG_ESP32S3_SPIFLASH_LITTLEFS=y
+CONFIG_ESP32S3_SPIFLASH_LITTLEFS_MOUNTPT="/data"
+```
+
+### 平台切换注意事项
+
+ESP32-S3 是 Xtensa，Goldfish 是 arm64。跨平台切换时必须清理旧架构产物：
+
+```bash
+make -C nuttx distclean
+```
+
+如果只删 `.config`，旧 `.o` 或 `include/arch` 链接可能残留，表现为 `xtensa/core.h`、`include/arch/barriers.h` 或奇怪的 undefined reference 错误。
+
+常见问题速查：
+
+| 现象 | 原因 | 处理 |
+|------|------|------|
+| `File Make.defs could not be found` | 使用了 contest goldfish defconfig 原路径 | 改用 `vendor/openvela/boards/vela/configs/goldfish-smart_home/` |
+| `could not load kernel` | `cmake_out/.../nuttx` 不存在或软链接断链 | 检查 `ln -sf ../../nuttx/nuttx .../nuttx` |
+| `smart_home_agent_app_init failed: -13` | `/data/res/skills` 未部署 | ADB 推送资源或烧录 LittleFS |
+| Goldfish 显示 Wi-Fi 失败 | 旧版本把 Wi-Fi 状态当网络状态 | 当前代码区分 `eth0` 与 `wlan0`，请重新构建 |
+| ESP32-S3 白屏 | LCD 字节序/显示配置不完整 | 检查 `LV_COLOR_16_SWAP` 和板级 LCD 配置 |
 
 ## 范围
 
@@ -434,7 +443,7 @@ CONFIG_LV_USE_LODEPNG=y
 - 灯光：客厅、卧室
 - 空调：卧室
 - 场景：睡眠、电影、离家、回家
-- 工具：`get_home_status`、`set_light`、`set_ac`、`run_scene`
+- 工具：家居状态、灯光、空调、场景、天气、timer 和 Skill 读取
 
 暂不包括：
 
