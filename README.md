@@ -1,5 +1,9 @@
 # SmartHome AI Agent — 基于 openvela 智能体的智能家居控制系统
 
+<p align="center">
+  <img src="logs/演示.gif" alt="SmartHome AI Agent 演示" width="720">
+</p>
+
 ## 一、作品简介
 
 SmartHome AI Agent 是一款运行在 openvela（NuttX RTOS 实时操作系统）上的 **AI 驱动智能家居控制器**。用户通过自然语言对话即可控制灯光、空调等家居设备，系统基于 cAGENT 框架实现 ReAct 推理循环，LLM 自主决定何时调用工具、查询设备状态，实现真正的智能决策。
