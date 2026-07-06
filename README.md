@@ -153,9 +153,11 @@ openvela_smarthome/
 ├── LICENSE                      # Apache License 2.0
 ├── NOTICE                       # 版权声明
 ├── THIRD-PARTY-NOTICES          # 第三方依赖许可声明
+├── .gitignore
 │
 ├── demos/
 │   └── smart_home/              # ★ 主应用：智能家居 AI Agent
+│       ├── README.md            # demo 级说明、文档索引、构建运行流程
 │       ├── src/
 │       │   ├── app/             # 程序入口 (smart_home_main.c)
 │       │   ├── agent/           # AI Agent 封装 (cAGENT 集成)
@@ -169,15 +171,18 @@ openvela_smarthome/
 │       │       ├── smart_home_ui.c  # Console UI (REPL)
 │       │       └── lvgl/            # LVGL 图形 UI
 │       ├── res/
-│       │   ├── fonts/           # MiSans 中文字体 (含子集)
+│       │   ├── fonts/           # 可选字体资源
 │       │   ├── icons/           # 图标资源
 │       │   └── skills/          # 5 个技能 Markdown
-│       ├── Kconfig              # NuttX 构建配置
-│       ├── Makefile / Make.defs # 构建规则
+│       ├── docs/                # 双平台、BOX-3、UI、环境模拟、多模型等专题文档
+│       ├── Kconfig              # NuttX 配置入口
+│       ├── Makefile             # NuttX apps 构建规则
+│       ├── Make.defs            # NuttX apps 构建片段
 │       └── CMakeLists.txt       # CMake 构建规则
 │
 ├── packages/
 │   └── cAGENT/                  # 自研 AI Agent 框架
+│       ├── README.md
 │       ├── include/             # 公共 API 头文件 (agent.h, cagent/*.h)
 │       ├── src/
 │       │   ├── core/            # Agent 核心：ReAct 循环、上下文构建
@@ -186,10 +191,15 @@ openvela_smarthome/
 │       │   ├── skills/          # 技能注册与注入
 │       │   ├── tools/           # 工具注册、JSON Schema、安全守卫
 │       │   └── runtime/         # 平台抽象 (NuttX/ESP-IDF/STM32)
-│       └── Kconfig, Makefile    # 构建规则
+│       ├── docs/                # 架构、API、context budget、skill 设计等说明
+│       ├── Kconfig
+│       ├── Makefile / Make.defs
+│       └── CMakeLists.txt
 │
 ├── board/
 │   ├── esp32s3-box-3/           # ESP32-S3-BOX-3 BSP
+│   │   ├── README.md
+│   │   ├── Kconfig
 │   │   ├── configs/smart_home/defconfig
 │   │   ├── include/             # board.h, board_memorymap.h
 │   │   ├── src/                 # LCD ILI9342C、触摸 GT911、SPI、音频
@@ -200,14 +210,18 @@ openvela_smarthome/
 ├── scripts/                     # 构建辅助脚本
 │   ├── fix_box3_mbedtls_*.sh    # ESP32 mbedTLS 兼容性修复
 │   ├── make_box3_littlefs_data_image.sh  # LittleFS 数据镜像
-│   └── subset_font.sh           # 字体子集化
+│   ├── subset_font.sh           # 字体子集化
+│   └── readme.md                # 脚本使用说明
 │
 ├── docs/
 │   ├── contest_problem.md       # 赛题说明
 │   └── deliverable_preliminary.md  # 初赛交付物详细文档
 │
-└── logs/                        # AI Coding 对话日志
-    └── ARongvv/                 # 开发者日志
+└── logs/                        # 开发日志与演示材料
+    ├── README.md                # AI Coding 日志导出/提交说明
+    ├── 演示.gif                 # 演示动图
+    └── 演示视频.webm            # 演示视频
+    # 真实开发日志按 logs/<github_login>/... 放置
 ```
 
 ---
