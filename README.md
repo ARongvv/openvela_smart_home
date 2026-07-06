@@ -118,6 +118,10 @@ ln -sf ../../nuttx/nuttx cmake_out/vela_goldfish-arm64-v8a-ap/nuttx
 
 # 启动模拟器并部署资源
 ./emulator.sh cmake_out/vela_goldfish-arm64-v8a-ap
+## 或者指定宽高启动
+./emulator.sh cmake_out/vela_goldfish-arm64-v8a-ap \
+  -skin 800x480
+
 adb push packages/demos/smart_home/res /data/
 
 # 在 NSH 中运行
@@ -129,6 +133,7 @@ nsh> smart_home                     # LVGL UI 或 Console 交互模式
 
 ### 2.4 ESP32-S3-BOX-3 真机部署
 
+#### 编译和烧录
 ```bash
 # 编译 BOX-3 版本（LVGL UI）
 cd /home/arongw/openvela
@@ -146,7 +151,19 @@ WITH_ICONS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
   write-flash 0xe00000 out/box3_littlefs_data/data_lfs.bin
 ```
+#### 监视设备
+```bash
+# 监视命令
+picocom -b 115200 /dev/ttyACM0
+```
 
+```
+# 在 NSH 中连接网络
+nsh> ifup wlan0
+nsh> wapi psk wlan0 88888888 3
+nsh> wapi essid wlan0 123 1
+nsh> renew wlan0
+```
 ---
 
 ## 三、项目结构
