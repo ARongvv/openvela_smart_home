@@ -2,11 +2,11 @@
 
 ## 一、作品简介
 
-SmartHome AI Agent 是一款运行在 openvela（NuttX RT实操作系统）上的 **AI 驱动智能家居控制器**。用户通过自然语言对话即可控制灯光、空调等家居设备，系统基于 cAGENT 框架实现 ReAct 推理循环，LLM 自主决定何时调用工具、查询设备状态，实现真正的智能决策。
+SmartHome AI Agent 是一款运行在 openvela（NuttX RTOS 实时操作系统）上的 **AI 驱动智能家居控制器**。用户通过自然语言对话即可控制灯光、空调等家居设备，系统基于 cAGENT 框架实现 ReAct 推理循环，LLM 自主决定何时调用工具、查询设备状态，实现真正的智能决策。
 
 **核心亮点：**
 
-- **8 个 LLM 工具**：灯光控制、空调控制、设备状态查询、天气查询、场景执行、定时器管理
+- **9 个 LLM 工具**：灯光控制、空调控制、设备状态查询、天气查询、场景执行、定时器管理、Skill 读取
 - **5 个领域技能**：设备控制策略、安全规则、场景定义、定时器策略、天气感知
 - **双模 UI**：Console 命令行 + LVGL 图形界面（设备面板 / AI 对话 / 设置三页面）
 - **多模型热切换**：运行时切换 DeepSeek、Kimi、通义千问、OpenAI 后端，无需重编译
@@ -18,66 +18,130 @@ SmartHome AI Agent 是一款运行在 openvela（NuttX RT实操作系统）上�
 
 ### 2.1 环境准备
 
-```bash
-# 拉取 openvela 全量源码
-repo init -u https://github.com/open-vela/contest2026_031_niudanxianqianchong \
-  -b dev-ai-contest-2026 -m contest2026_031_niudanxianqianchong.xml
-repo sync -c -j8
-```
-
-将本仓库内容放入 `contest2026_031_niudanxianqianchong/` 对应位置，或直接在 openvela 工作区根目录使用。
-
-### 2.2 QEMU 模拟器运行（推荐先用此方式验证）
+本仓库作为独立提交仓库使用，建议放在 openvela 工作区根目录下：
 
 ```bash
-# 编译 goldfish-arm64 版本（Console UI）
 cd /home/arongw/openvela
-./build.sh contest2026_031_niudanxianqianchong/board/goldfish-arm64/configs/smart_home -j8
-
-# 启动模拟器
-./nuttx/tools/pynuttx/nuttx_sim_qemu.sh
-
-# 在 NSH 中运行
-nsh> smart_home "打开客厅灯"        # 单次命令模式
-nsh> smart_home                     # 交互模式（输入 quit 退出）
+git clone <your-openvela-smarthome-repo-url> openvela_smarthome
+source build/envsetup.sh
 ```
 
-### 2.3 ESP32-S3-BOX-3 真机部署
+拉取后将本仓库软链接到 openvela 标准构建位置：
 
 ```bash
-# 编译 BOX-3 版本（LVGL UI）
 cd /home/arongw/openvela
-./build.sh contest2026_031_niudanxianqianchong/board/esp32s3-box-3/configs/smart_home -j8
 
-# 烧录固件
-esptool.py --chip esp32s3 --port /dev/ttyUSB0 write_flash 0x0 nuttx.bin
+# 应用和 cAGENT
+mkdir -p packages/demos
+ln -sfnT ../../openvela_smarthome/demos/smart_home packages/demos/smart_home
+ln -sfnT ../openvela_smarthome/packages/cAGENT packages/cAGENT
 
-# 制作并烧录数据分区（含字体、图标、技能文件）
-bash contest2026_031_niudanxianqianchong/scripts/make_box3_littlefs_data_image.sh
-esptool.py --chip esp32s3 --port /dev/ttyUSB0 write_flash <offset> data.img
+# Goldfish 模拟器 defconfig
+mkdir -p vendor/openvela/boards/vela/configs/goldfish-smart_home
+ln -sfn "$(pwd)/openvela_smarthome/board/goldfish-arm64/configs/smart_home/defconfig" \
+  vendor/openvela/boards/vela/configs/goldfish-smart_home/defconfig
+
+# ESP32-S3-BOX-3 defconfig
+mkdir -p vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home
+ln -sfn "$(pwd)/openvela_smarthome/board/esp32s3-box-3/configs/smart_home/defconfig" \
+  vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/defconfig
 ```
 
-### 2.4 WiFi 配置
+如果目标路径已经是普通目录或普通文件，请先确认里面没有本地改动，再手动备份或移走；上面的 `ln -sfnT` 适合目标不存在或已经是软链接的情况。
 
-在设备上写入配置文件：
+openvela 工作区中 `apps/packages` 通常是指向 `../packages` 的软链接，因此
+`apps/packages/demos/smart_home` 和 `packages/demos/smart_home` 最终等价。本文档统一使用
+`packages/demos/smart_home`，更贴近 Kconfig 实际 source 的路径。
+
+软链接验证：
+
 ```bash
-echo '{"ssid":"你的WiFi名称","password":"你的WiFi密码"}' > /data/wapi.conf
+readlink -f packages/demos/smart_home
+readlink -f packages/cAGENT
+readlink -f vendor/openvela/boards/vela/configs/goldfish-smart_home/defconfig
+readlink -f vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/defconfig
 ```
 
-或修改 Kconfig 默认值：
-```
-CONFIG_SMART_HOME_WIFI_SSID="你的WiFi名称"
-CONFIG_SMART_HOME_WIFI_PASSWORD="你的WiFi密码"
-```
+本仓库包含：
 
-### 2.5 API Key 配置
+- `demos/smart_home/`：smart_home demo 应用、资源和详细构建文档
+- `packages/cAGENT/`：C 语言 Agent 框架
+- `board/`：Goldfish 和 ESP32-S3-BOX-3 的参考板级配置
+- `scripts/`：数据分区镜像、字体子集和 ESP32-S3 兼容性辅助脚本
 
-修改 `smart_home/src/config/smart_home_config.h`：
+构建命令需要在 openvela 工作区根目录执行。完成上述软链接后，可直接按下方命令构建；更完整的双平台说明见 `demos/smart_home/docs/dual-platform-guide.md`。
+
+### 2.2 运行前配置
+
+#### API Key 配置
+
+修改 `demos/smart_home/src/config/smart_home_config.h`：
+
 ```c
 #define SMART_HOME_DEMO_API_KEY  "sk-your-api-key-here"
 ```
 
-或在 LVGL UI 的 Settings 页面运行时修改（支持 DeepSeek/Kimi/通义千问/OpenAI/自定义）。
+或在 LVGL UI 的 Settings 页面运行时修改（支持 DeepSeek/Kimi/通义千问/OpenAI/自定义）。首次联网调用模型前必须完成 API key 配置，不要把真实 key 提交到 Git。
+
+#### WiFi 配置
+
+Goldfish 模拟器使用 Ethernet `eth0`，不需要 WiFi 配置。ESP32-S3-BOX-3 真机需要在运行前完成 WiFi 配置：
+
+```bash
+echo '{"ssid":"你的WiFi名称","password":"你的WiFi密码"}' > /data/wapi.conf
+```
+
+或修改 Kconfig 默认值后重新构建：
+
+```text
+CONFIG_SMART_HOME_WIFI_SSID="你的WiFi名称"
+CONFIG_SMART_HOME_WIFI_PASSWORD="你的WiFi密码"
+```
+
+### 2.3 QEMU 模拟器运行（推荐先用此方式验证）
+
+```bash
+# 编译 goldfish-arm64 版本（Console UI）
+cd /home/arongw/openvela
+source build/envsetup.sh
+./build.sh vendor/openvela/boards/vela/configs/goldfish-smart_home/ -j8
+
+# in-tree build 产物需要整理到 emulator.sh 期望的目录
+mkdir -p cmake_out/vela_goldfish-arm64-v8a-ap
+cp nuttx/.config cmake_out/vela_goldfish-arm64-v8a-ap/
+cp nuttx/vela_*.bin cmake_out/vela_goldfish-arm64-v8a-ap/
+ln -sf ../../nuttx/nuttx cmake_out/vela_goldfish-arm64-v8a-ap/nuttx
+
+# 启动模拟器并部署资源
+./emulator.sh cmake_out/vela_goldfish-arm64-v8a-ap
+adb push packages/demos/smart_home/res /data/
+
+# 在 NSH 中运行
+nsh> ifup eth0
+nsh> renew eth0
+nsh> smart_home "打开客厅灯"        # 单次命令模式
+nsh> smart_home                     # LVGL UI 或 Console 交互模式
+```
+
+### 2.4 ESP32-S3-BOX-3 真机部署
+
+```bash
+# 编译 BOX-3 版本（LVGL UI）
+cd /home/arongw/openvela
+source build/envsetup.sh
+rm -f nuttx/.config
+./build.sh vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/ -j8
+
+# 烧录固件
+cd nuttx
+make flash ESPTOOL_PORT=/dev/ttyACM0 ESPTOOL_BAUD=921600
+cd ..
+
+# 制作并烧录数据分区（含字体、图标、技能文件）
+WITH_ICONS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
+esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
+  write-flash 0xe00000 out/box3_littlefs_data/data_lfs.bin
+```
 
 ---
 
@@ -90,37 +154,39 @@ openvela_smarthome/
 ├── NOTICE                       # 版权声明
 ├── THIRD-PARTY-NOTICES          # 第三方依赖许可声明
 │
-├── smart_home/                  # ★ 主应用：智能家居 AI Agent
-│   ├── src/
-│   │   ├── app/                 # 程序入口 (smart_home_main.c)
-│   │   ├── agent/               # AI Agent 封装 (cAGENT 集成)
-│   │   ├── config/              # 模型配置 & 多后端预设
-│   │   ├── device/              # 虚拟设备层 (灯光/空调/场景/环境)
-│   │   ├── tools/               # 8 个 LLM 工具实现
-│   │   ├── skills/              # 技能加载器 + 5 个技能文件
-│   │   ├── net/                 # WiFi 连接管理 (WPA2 + DHCP)
-│   │   ├── voice/               # 语音接口 (预留桩)
-│   │   └── ui/
-│   │       ├── smart_home_ui.c  # Console UI (REPL)
-│   │       └── lvgl/            # LVGL 图形 UI (7 个源文件)
-│   ├── res/
-│   │   ├── fonts/               # MiSans 中文字体 (含子集)
-│   │   ├── icons/               # 25 个 PNG 图标
-│   │   └── skills/              # 5 个技能 Markdown
-│   ├── Kconfig                  # NuttX 构建配置
-│   ├── Makefile / Make.defs     # 构建规则
-│   └── CMakeLists.txt           # CMake 构建规则
+├── demos/
+│   └── smart_home/              # ★ 主应用：智能家居 AI Agent
+│       ├── src/
+│       │   ├── app/             # 程序入口 (smart_home_main.c)
+│       │   ├── agent/           # AI Agent 封装 (cAGENT 集成)
+│       │   ├── config/          # 模型配置 & 多后端预设
+│       │   ├── device/          # 虚拟设备层 (灯光/空调/场景/环境)
+│       │   ├── tools/           # 9 个 LLM 工具实现
+│       │   ├── skills/          # 技能加载器 + 5 个技能文件
+│       │   ├── net/             # WiFi/网络状态管理
+│       │   ├── voice/           # 语音接口 (预留桩)
+│       │   └── ui/
+│       │       ├── smart_home_ui.c  # Console UI (REPL)
+│       │       └── lvgl/            # LVGL 图形 UI
+│       ├── res/
+│       │   ├── fonts/           # MiSans 中文字体 (含子集)
+│       │   ├── icons/           # 图标资源
+│       │   └── skills/          # 5 个技能 Markdown
+│       ├── Kconfig              # NuttX 构建配置
+│       ├── Makefile / Make.defs # 构建规则
+│       └── CMakeLists.txt       # CMake 构建规则
 │
-├── cagent/                      # 自研 AI Agent 框架
-│   ├── include/                 # 公共 API 头文件 (agent.h, cagent/*.h)
-│   ├── src/
-│   │   ├── core/                # Agent 核心：ReAct 循环、上下文构建
-│   │   ├── llm/                 # LLM 适配：OpenAI 兼容协议、Mock 模型
-│   │   ├── memory/              # 会话与记忆管理
-│   │   ├── skills/              # 技能注册与注入
-│   │   ├── tools/               # 工具注册、JSON Schema、安全守卫
-│   │   └── runtime/             # 平台抽象 (NuttX/ESP-IDF/STM32)
-│   └── Kconfig, Makefile        # 构建规则
+├── packages/
+│   └── cAGENT/                  # 自研 AI Agent 框架
+│       ├── include/             # 公共 API 头文件 (agent.h, cagent/*.h)
+│       ├── src/
+│       │   ├── core/            # Agent 核心：ReAct 循环、上下文构建
+│       │   ├── llm/             # LLM 适配：OpenAI 兼容协议、Mock 模型
+│       │   ├── memory/          # 会话与记忆管理
+│       │   ├── skills/          # 技能注册与注入
+│       │   ├── tools/           # 工具注册、JSON Schema、安全守卫
+│       │   └── runtime/         # 平台抽象 (NuttX/ESP-IDF/STM32)
+│       └── Kconfig, Makefile    # 构建规则
 │
 ├── board/
 │   ├── esp32s3-box-3/           # ESP32-S3-BOX-3 BSP
@@ -166,7 +232,7 @@ openvela_smarthome/
 ├──────────────────────────────────────────────────────┤
 │                  能力注册层                           │
 │  ┌────────────┐ ┌─────────────┐ ┌─────────────────┐ │
-│  │ 8 Tools    │ │ 5 Skills    │ │ Context Provider│ │
+│  │ 9 Tools    │ │ 5 Skills    │ │ Context Provider│ │
 │  │ 设备控制   │ │ 领域知识    │ │ 设备状态注入    │ │
 │  │ 天气查询   │ │ 安全策略    │ │ 环境传感器      │ │
 │  │ 场景执行   │ │ 场景定义    │ │                 │ │
@@ -189,7 +255,7 @@ openvela_smarthome/
 
 ## 五、功能说明
 
-### 5.1 自定义工具（8 个，满足评分要求：至少 2 个）
+### 5.1 自定义工具（9 个，满足评分要求：至少 2 个）
 
 | 工具名 | 功能 | 参数 | 读写属性 |
 |--------|------|------|----------|
@@ -201,6 +267,7 @@ openvela_smarthome/
 | `set_timer` | 创建定时器/提醒 | `delay_seconds`, `message`, `name` | 读写 |
 | `list_timers` | 列出活跃定时器 | 无 | 只读 |
 | `cancel_timer` | 取消定时器 | `id` | 读写 |
+| `read_skill` | 读取领域 Skill 完整策略 | `name` | 只读 |
 
 ### 5.2 自然语言控制闭环（满足评分要求：意图→工具→反馈）
 

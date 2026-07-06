@@ -5,3 +5,6 @@ CODEBUDDY.md
 .trae/
 
 *.o
+
+
+demos/smart_home/docs/espidf-iot-contest-proposal.md

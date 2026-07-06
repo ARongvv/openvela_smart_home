@@ -24,10 +24,10 @@ LCD/触摸或 NSH 输入
 
 ## 2. 当前基础与缺口
 
-ESP32-S3-BOX-3 当前从比赛仓自定义板级目录接入：
+ESP32-S3-BOX-3 当前从本仓库自定义板级目录接入：
 
 ```text
-contest2026_031_niudanxianqianchong/board/esp32s3-box-3
+openvela_smarthome/board/esp32s3-box-3
   -> vendor/espressif/boards/esp32s3/esp32s3-box-3
 ```
 
@@ -67,7 +67,7 @@ BOX-3 直连 HTTPS。
 
 ## 3. 仓库与 manifest 接入
 
-比赛仓 manifest 应包含：
+本仓库 manifest 应包含：
 
 ```xml
 <linkfile src="packages/cAGENT" dest="packages/cAGENT"/>
@@ -81,9 +81,9 @@ ls -ld packages/cAGENT
 ls -ld packages/demos/smart_home
 ```
 
-两个路径应指向比赛仓中的源码。
+两个路径应指向本仓库中的源码。
 
-提交前还必须确认 `packages/cAGENT` 和 `demos/smart_home` 不会以意外的嵌套 Git 仓库形式提交。比赛仓应能在一次 clone/repo sync 后得到完整源码，不能只留下不可解析的 gitlink。
+提交前还必须确认 `packages/cAGENT` 和 `demos/smart_home` 不会以意外的嵌套 Git 仓库形式提交。本仓库应能在一次 clone/repo sync 后得到完整源码，不能只留下不可解析的 gitlink。
 
 ## 4. 构建路径选择
 
@@ -114,7 +114,7 @@ No CMakeLists.txt found at .../esp32s3-box-3
 
 ### 4.1 Makefile 接入状态
 
-当前比赛仓已包含：
+当前本仓库已包含：
 
 ```text
 packages/cAGENT/Make.defs
@@ -156,11 +156,11 @@ CONFIG_SMART_HOME_DEMO
 
 ## 5. BOX-3 专用 defconfig
 
-不要直接修改通用 `esp32s3-box/configs/openvela/defconfig`。当前比赛仓已保存
+不要直接修改通用 `esp32s3-box/configs/openvela/defconfig`。当前本仓库已保存
 BOX-3 专用配置：
 
 ```text
-contest2026_031_niudanxianqianchong/board/esp32s3-box-3/configs/smart_home/defconfig
+openvela_smarthome/board/esp32s3-box-3/configs/smart_home/defconfig
 ```
 
 并通过 manifest 映射到：
@@ -232,13 +232,13 @@ source build/envsetup.sh
 
 ```bash
 rg -n "SMART_HOME|CAGENT|WAPI|ESP32S3_WIFI|LVGL|AUDIO_EVENT" \
-  contest2026_031_niudanxianqianchong/board/esp32s3-box-3/configs/smart_home/defconfig
+  openvela_smarthome/board/esp32s3-box-3/configs/smart_home/defconfig
 ```
 
 ## 6. HAL 兼容补丁
 
 ESP32-S3 同时启用 Wi-Fi 和 cAGENT TLS 时，`esp-hal-3rdparty` 需要三处临时
-补丁。脚本位于 `contest2026_031_niudanxianqianchong/scripts/`，详见
+补丁。脚本位于 `openvela_smarthome/scripts/`，详见
 `scripts/readme.md`。
 
 | 脚本 | 问题 | 修复 |
@@ -277,7 +277,7 @@ clone 和 patch。
 ### 7.2 ESP HAL 兼容补丁（构建时并行运行）
 
 ESP32-S3 同时启用 Wi-Fi 和 cAGENT TLS 时，需要对 ESP HAL 的 mbedTLS 做三处
-临时补丁。脚本位于 `contest2026_031_niudanxianqianchong/scripts/`，必须在构建
+临时补丁。脚本位于 `openvela_smarthome/scripts/`，必须在构建
 **并行运行**（因为 `esp-hal-3rdparty` 由构建系统异步下载）：
 
 ```bash
@@ -289,9 +289,9 @@ cd /home/arongw/openvela
 
 # 终端 2：并行运行补丁脚本
 cd /home/arongw/openvela
-bash contest2026_031_niudanxianqianchong/scripts/fix_box3_mbedtls_header_priority.sh
-bash contest2026_031_niudanxianqianchong/scripts/fix_box3_mbedtls_disable_ccm.sh &
-bash contest2026_031_niudanxianqianchong/scripts/fix_box3_spinlock_initializer.sh &
+bash openvela_smarthome/scripts/fix_box3_mbedtls_header_priority.sh
+bash openvela_smarthome/scripts/fix_box3_mbedtls_disable_ccm.sh &
+bash openvela_smarthome/scripts/fix_box3_spinlock_initializer.sh &
 ```
 
 三个补丁分别解决：
@@ -346,7 +346,7 @@ esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
 cd /home/arongw/openvela
 
 # 生成 LittleFS 镜像（仅 Markdown skills）
-bash contest2026_031_niudanxianqianchong/scripts/make_box3_littlefs_data_image.sh
+bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 
 # 烧录资源分区
 esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
@@ -356,7 +356,7 @@ esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
 如需同时放入 PNG 图标：
 
 ```bash
-WITH_ICONS=1 bash contest2026_031_niudanxianqianchong/scripts/make_box3_littlefs_data_image.sh
+WITH_ICONS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 ```
 
 **烧录顺序**：固件 `0x0` -> 资源 `0xe00000`。
@@ -605,23 +605,23 @@ mount point = /data
 
 ```bash
 cd /home/arongw/openvela
-bash contest2026_031_niudanxianqianchong/scripts/make_box3_littlefs_data_image.sh
+bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 ```
 
 如需同时放入图标：
 
 ```bash
-WITH_ICONS=1 bash contest2026_031_niudanxianqianchong/scripts/make_box3_littlefs_data_image.sh
+WITH_ICONS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 ```
 
 如需同时放入子集字体（图标 + 字体 + skills ≈ 384KB，仍在 1MB 内）：
 
 ```bash
 # 先生成子集字体（仅需执行一次，产出 ~70KB/个）
-bash contest2026_031_niudanxianqianchong/scripts/subset_font.sh
+bash openvela_smarthome/scripts/subset_font.sh
 
 # 打包含字体的镜像
-WITH_ICONS=1 WITH_FONTS=1 bash contest2026_031_niudanxianqianchong/scripts/make_box3_littlefs_data_image.sh
+WITH_ICONS=1 WITH_FONTS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 ```
 
 `scripts/subset_font.sh` 使用 `pyftsubset` 从 MiSans 中提取 UI 所需的约 400 个字符
@@ -733,7 +733,7 @@ LVGL 线程只处理界面；LLM 请求、Wi-Fi 重连和工具执行通过 work
 - [ ] manifest 映射正确，干净 repo sync 后源码完整。
 - [ ] cAGENT 与 smart_home 的 Makefile/CMake 构建均登记完整。
 - [ ] HAL patch 可自动重放，不依赖手工修改下载目录。
-- [ ] BOX 专用 defconfig 位于比赛仓并可一键复现。
+- [ ] BOX 专用 defconfig 位于本仓库并可一键复现。
 
 ### 网络与配置
 

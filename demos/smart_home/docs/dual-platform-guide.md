@@ -6,6 +6,48 @@
 
 ---
 
+## 0. 接入 openvela 工作区
+
+`openvela_smarthome` 作为独立仓库提交。拉取到 openvela 工作区根目录后，需要通过软链接接入 openvela 的标准应用、包和板级配置路径：
+
+```bash
+cd /home/arongw/openvela
+git clone <your-openvela-smarthome-repo-url> openvela_smarthome
+source build/envsetup.sh
+
+# 应用和 cAGENT
+mkdir -p packages/demos
+ln -sfnT ../../openvela_smarthome/demos/smart_home packages/demos/smart_home
+ln -sfnT ../openvela_smarthome/packages/cAGENT packages/cAGENT
+
+# Goldfish 模拟器 defconfig
+mkdir -p vendor/openvela/boards/vela/configs/goldfish-smart_home
+ln -sfn "$(pwd)/openvela_smarthome/board/goldfish-arm64/configs/smart_home/defconfig" \
+  vendor/openvela/boards/vela/configs/goldfish-smart_home/defconfig
+
+# ESP32-S3-BOX-3 defconfig
+mkdir -p vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home
+ln -sfn "$(pwd)/openvela_smarthome/board/esp32s3-box-3/configs/smart_home/defconfig" \
+  vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/defconfig
+```
+
+如果目标路径已经是普通目录或普通文件，请先确认没有本地改动，再手动备份或移走；上述命令适合目标不存在或已经是软链接的情况。
+
+openvela 工作区中 `apps/packages` 通常是指向 `../packages` 的软链接，因此
+`apps/packages/demos/smart_home` 和 `packages/demos/smart_home` 最终等价。本文档统一使用
+`packages/demos/smart_home`，更贴近 Kconfig 实际 source 的路径。
+
+软链接验证：
+
+```bash
+readlink -f packages/demos/smart_home
+readlink -f packages/cAGENT
+readlink -f vendor/openvela/boards/vela/configs/goldfish-smart_home/defconfig
+readlink -f vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/defconfig
+```
+
+---
+
 ## 1. 平台对比
 
 | 维度 | ESP32-S3-BOX-3 | Goldfish 模拟器 |
@@ -77,7 +119,7 @@ Goldfish 模拟器使用更大的分辨率，文字和图标更清晰，交互�
 
 ```bash
 # 生成镜像（含图标）
-WITH_ICONS=1 bash contest2026_031_niudanxianqianchong/scripts/make_box3_littlefs_data_image.sh
+WITH_ICONS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 
 # 烧录到 0xe00000
 esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
@@ -90,7 +132,7 @@ esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
 
 ```bash
 # 推送 skills 和 icons 到模拟器
-adb push apps/packages/demos/smart_home/res /data/
+adb push packages/demos/smart_home/res /data/
 ```
 
 验证：
@@ -107,7 +149,7 @@ goldfish-armv8a-ap> ls /data/res/icons
 ### 4.1 defconfig 位置
 
 ```text
-contest2026_031_niudanxianqianchong/board/esp32s3-box-3/configs/smart_home/defconfig
+openvela_smarthome/board/esp32s3-box-3/configs/smart_home/defconfig
 ```
 
 ### 4.2 关键配置
@@ -172,7 +214,7 @@ rm nuttx/.config
 cd nuttx && make flash ESPTOOL_PORT=/dev/ttyACM0 ESPTOOL_BAUD=921600 && cd ..
 
 # 烧录资源（首次，或资源更新后）
-WITH_ICONS=1 bash contest2026_031_niudanxianqianchong/scripts/make_box3_littlefs_data_image.sh
+WITH_ICONS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
   write-flash 0xe00000 out/box3_littlefs_data/data_lfs.bin
 ```
@@ -218,7 +260,7 @@ nsh> smart_home "打开客厅灯，亮度35%"
 vendor/openvela/boards/vela/configs/goldfish-smart_home/
 ```
 
-> 该配置通过软链接将 contest 板的 defconfig 映射到 vela 板，详见第 7.1 节。
+> 该配置通过软链接将本仓库 Goldfish defconfig 映射到 vela 板配置目录，详见第 7.1 节。
 
 ### 5.2 关键配置
 
@@ -241,6 +283,9 @@ CONFIG_SMART_HOME_DEMO_DATA_ROOT="/data"
 ```bash
 cd /home/arongw/openvela
 source build/envsetup.sh
+
+## 或者
+source /home/arongw/openvela/myenv/bin/activate
 
 # 首次或跨架构切换时，必须 distclean
 make -C nuttx distclean
@@ -268,7 +313,7 @@ ln -sf ../../nuttx/nuttx cmake_out/vela_goldfish-arm64-v8a-ap/nuttx
 
 ```bash
 # 推送资源文件到模拟器
-adb push apps/packages/demos/smart_home/res /data/
+adb push packages/demos/smart_home/res /data/
 ```
 
 ```text
@@ -326,7 +371,7 @@ cd ..
 
 ```bash
 grep "SMART_HOME_DEMO_UI_LVGL\|BOARD_LATE_INITIALIZE\|LV_COLOR_16_SWAP" \
-  contest2026_031_niudanxianqianchong/board/esp32s3-box-3/configs/smart_home/defconfig
+  openvela_smarthome/board/esp32s3-box-3/configs/smart_home/defconfig
 ```
 
 如果关键配置被覆盖，手动恢复。
@@ -342,9 +387,9 @@ grep "SMART_HOME_DEMO_UI_LVGL\|BOARD_LATE_INITIALIZE\|LV_COLOR_16_SWAP" \
   -j$(nproc)
 
 # 终端 2：补丁（仅首次需要）
-bash contest2026_031_niudanxianqianchong/scripts/fix_box3_mbedtls_header_priority.sh
-bash contest2026_031_niudanxianqianchong/scripts/fix_box3_mbedtls_disable_ccm.sh &
-bash contest2026_031_niudanxianqianchong/scripts/fix_box3_spinlock_initializer.sh &
+bash openvela_smarthome/scripts/fix_box3_mbedtls_header_priority.sh
+bash openvela_smarthome/scripts/fix_box3_mbedtls_disable_ccm.sh &
+bash openvela_smarthome/scripts/fix_box3_spinlock_initializer.sh &
 ```
 
 Goldfish 模拟器不需要 HAL 补丁。
@@ -356,7 +401,7 @@ Goldfish 模拟器不需要 HAL 补丁。
 | 平台 | 推送方式 | 更新频率 |
 |------|---------|---------|
 | ESP32-S3-BOX-3 | LittleFS 镜像烧录到 `0xe00000` | 资源变更后重新烧录 |
-| Goldfish | `adb push apps/packages/demos/smart_home/res /data/` | 随时推送 |
+| Goldfish | `adb push packages/demos/smart_home/res /data/` | 随时推送 |
 
 ---
 
@@ -373,7 +418,7 @@ Error: ############# config .../board/goldfish-arm64/configs/smart_home/ fail ##
 
 **原因**：
 
-contest 仓库的 `board/goldfish-arm64/` 目录只提供了 `defconfig`，缺少 `scripts/Make.defs` 等板级构建文件。`configure.sh` 按以下顺序搜索 `Make.defs`，全部失败：
+本仓库的 `board/goldfish-arm64/` 目录只提供 smart_home 的 `defconfig` 差异，不承载完整 vela 板级构建文件。若直接把该目录作为构建配置传给 `build.sh`，`configure.sh` 会按以下顺序搜索 `Make.defs` 并全部失败：
 
 ```text
 1. boards/*/*/${boarddir}/configs/${configdir}/Make.defs   ← 路径不匹配 boards/*/*/
@@ -385,7 +430,7 @@ contest 仓库的 `board/goldfish-arm64/` 目录只提供了 `defconfig`，缺�
 
 **解决方案**：
 
-将 contest 板的 defconfig 软链接到 vela 板的 configs 目录，使用 vela 板的构建文件：
+将本仓库的 Goldfish defconfig 软链接到 vela 板的 configs 目录，使用 vela 板的构建文件：
 
 ```bash
 # 创建配置目录
@@ -393,7 +438,7 @@ mkdir -p vendor/openvela/boards/vela/configs/goldfish-smart_home
 
 # 软链接 defconfig
 ln -s \
-  $(pwd)/contest2026_031_niudanxianqianchong/board/goldfish-arm64/configs/smart_home/defconfig \
+  $(pwd)/openvela_smarthome/board/goldfish-arm64/configs/smart_home/defconfig \
   vendor/openvela/boards/vela/configs/goldfish-smart_home/defconfig
 
 # 使用 vela 板路径构建
@@ -401,7 +446,7 @@ make -C nuttx distclean
 ./build.sh vendor/openvela/boards/vela/configs/goldfish-smart_home/ -j8
 ```
 
-> defconfig 中已指定 `CONFIG_ARCH_BOARD_CUSTOM_DIR="../vendor/openvela/boards/vela/"`，因此实际板级文件来自 vela 板，contest 板仅提供 defconfig 差异。
+> defconfig 中已指定 `CONFIG_ARCH_BOARD_CUSTOM_DIR="../vendor/openvela/boards/vela/"`，因此实际板级文件来自 vela 板；本仓库仅提供 smart_home 的 defconfig 差异。
 
 ---
 
@@ -468,7 +513,7 @@ make -C nuttx distclean
 
 | 问题 | 平台 | 原因 | 解决 |
 |------|------|------|------|
-| `File Make.defs could not be found` | Goldfish | contest 板缺少构建文件 | 软链接 defconfig 到 vela 板，见 7.1 |
+| `File Make.defs could not be found` | Goldfish | 直接使用本仓库 `board/goldfish-arm64` 配置路径 | 软链接 defconfig 到 vela 板，见 7.1 |
 | `could not load kernel` / 段错误 | Goldfish | cmake_out 软链接断链 | 修正相对路径为 `../../nuttx/nuttx`，见 7.2 |
 | `xtensa/core.h` 编译错误 | Goldfish | 跨架构残留 | `distclean` 后重新构建，见 7.3 |
 | `undefined reference to cJSON_Parse` / `smart_home_main` | 两者 | 切换平台后旧 `.o` 残留 | `make clean` + `rm .config`，见 6.1 |

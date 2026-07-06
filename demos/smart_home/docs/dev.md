@@ -75,7 +75,7 @@ apps/crypto/mbedtls/source/entropy_alt.c
 在 BOX-3 专用 smart_home defconfig 中启用 ESP32-S3 随机数设备和 apps mbedTLS 硬件熵源：
 
 ```text
-contest2026_031_niudanxianqianchong/board/esp32s3-box-3/configs/smart_home/defconfig
+openvela_smarthome/board/esp32s3-box-3/configs/smart_home/defconfig
 ```
 
 关键配置：
@@ -266,7 +266,7 @@ source build/envsetup.sh
 `smart_home` 不直接复用通用 BOX 配置，而是使用独立配置：
 
 ```text
-contest2026_031_niudanxianqianchong/board/esp32s3-box-3/configs/smart_home/defconfig
+openvela_smarthome/board/esp32s3-box-3/configs/smart_home/defconfig
 ```
 
 该配置需要同时覆盖：
@@ -302,9 +302,9 @@ BOX-3 开启 Wi-Fi 后，ESP HAL 会引入自己的 mbedTLS 相关源码和头�
 本轮使用三个临时脚本处理：
 
 ```text
-contest2026_031_niudanxianqianchong/scripts/fix_box3_mbedtls_header_priority.sh
-contest2026_031_niudanxianqianchong/scripts/fix_box3_mbedtls_disable_ccm.sh
-contest2026_031_niudanxianqianchong/scripts/fix_box3_spinlock_initializer.sh
+openvela_smarthome/scripts/fix_box3_mbedtls_header_priority.sh
+openvela_smarthome/scripts/fix_box3_mbedtls_disable_ccm.sh
+openvela_smarthome/scripts/fix_box3_spinlock_initializer.sh
 ```
 
 三类问题分别是：
@@ -389,7 +389,7 @@ res/skills/*.md
 资源镜像生成脚本：
 
 ```sh
-bash contest2026_031_niudanxianqianchong/scripts/make_box3_littlefs_data_image.sh
+bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 ```
 
 烧录示例：
@@ -515,7 +515,7 @@ CONFIG_ESP32S3_BOARD_TOUCHSCREEN=y
 当前已在 BOX-3 `smart_home/defconfig` 中开启 LVGL UI：
 
 ```text
-contest2026_031_niudanxianqianchong/board/esp32s3-box-3/configs/smart_home/defconfig
+openvela_smarthome/board/esp32s3-box-3/configs/smart_home/defconfig
 ```
 
 关键项：
@@ -570,7 +570,7 @@ LVGL UI 还会加载 PNG 图标：
 
 ```sh
 cd /home/arongw/openvela
-WITH_ICONS=1 bash contest2026_031_niudanxianqianchong/scripts/make_box3_littlefs_data_image.sh
+WITH_ICONS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 ```
 
 烧录资源分区：
@@ -820,7 +820,7 @@ LVGL 面板和导航栏的 PNG 图标全部空白。
 **a) 资源未打包**：图标文件需要通过 LittleFS 镜像烧录到 `/data/res/icons/`。生成镜像时需要打开 `WITH_ICONS=1`：
 
 ```sh
-WITH_ICONS=1 bash contest2026_031_niudanxianqianchong/scripts/make_box3_littlefs_data_image.sh
+WITH_ICONS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 ```
 
 **b) LVGL 文件系统驱动未启用**：即使 PNG 文件存在于 NuttX 文件系统，LVGL 的 `lv_image_set_src(img, "/data/res/icons/xxx.png")` 需要一个文件系统驱动才能读取。defconfig 中缺少 `CONFIG_LV_USE_FS_POSIX`。
@@ -1000,9 +1000,9 @@ cd nuttx && make clean && cd ..
 ./build.sh vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/ -j8
 
 # 终端 2：并行运行补丁（等待 HAL 目录出现后自动应用）
-bash contest2026_031_niudanxianqianchong/scripts/fix_box3_mbedtls_header_priority.sh
-bash contest2026_031_niudanxianqianchong/scripts/fix_box3_mbedtls_disable_ccm.sh &
-bash contest2026_031_niudanxianqianchong/scripts/fix_box3_spinlock_initializer.sh &
+bash openvela_smarthome/scripts/fix_box3_mbedtls_header_priority.sh
+bash openvela_smarthome/scripts/fix_box3_mbedtls_disable_ccm.sh &
+bash openvela_smarthome/scripts/fix_box3_spinlock_initializer.sh &
 
 # 后续构建（HAL 和补丁已存在，直接重新配置编译）
 rm nuttx/.config

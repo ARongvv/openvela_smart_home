@@ -74,7 +74,7 @@ SmartHome AI Agent 是一款运行在 openvela（NuttX 实时操作系统）上�
 ## 四、目录结构
 
 ```
-contest2026_031_niudanxianqianchong/
+openvela_smarthome/
 │
 ├── README.md                          # 本文档（作品说明）
 ├── docs/                              # 硬件资料
@@ -238,20 +238,33 @@ contest2026_031_niudanxianqianchong/
 ### 6.1 环境准备
 
 ```bash
-# 1. 拉取完整工程
-repo init -u https://github.com/open-vela/contest2026_031_niudanxianqianchong \
-  -b dev-ai-contest-2026 -m contest2026_031_niudanxianqianchong.xml
-repo sync -c -j8
+# 1. 在 openvela 工作区根目录拉取本仓库
+cd /home/arongw/openvela
+git clone <your-openvela-smarthome-repo-url> openvela_smarthome
+source build/envsetup.sh
 
-# 2. 进入工作区根目录（仓的上一级）
-cd ..
+# 2. 软链接到 openvela 标准构建位置
+mkdir -p packages/demos
+ln -sfnT ../../openvela_smarthome/demos/smart_home packages/demos/smart_home
+ln -sfnT ../openvela_smarthome/packages/cAGENT packages/cAGENT
+
+mkdir -p vendor/openvela/boards/vela/configs/goldfish-smart_home
+ln -sfn "$(pwd)/openvela_smarthome/board/goldfish-arm64/configs/smart_home/defconfig" \
+  vendor/openvela/boards/vela/configs/goldfish-smart_home/defconfig
+
+mkdir -p vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home
+ln -sfn "$(pwd)/openvela_smarthome/board/esp32s3-box-3/configs/smart_home/defconfig" \
+  vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/defconfig
 ```
+
+`apps/packages` 通常是指向 `../packages` 的软链接，因此文档统一使用
+`packages/demos/smart_home` 作为应用接入路径。
 
 ### 6.2 QEMU 模拟器运行（开发调试）
 
 ```bash
 # 编译 goldfish-arm64 模拟器版本（Console UI）
-./build.sh contest2026_031_niudanxianqianchong/board/goldfish-arm64/configs/smart_home -j8
+./build.sh vendor/openvela/boards/vela/configs/goldfish-smart_home/ -j8
 
 # 启动模拟器
 ./nuttx/tools/pynuttx/nuttx_sim_qemu.sh
@@ -265,7 +278,7 @@ nsh> smart_home                    # 进入交互模式
 
 ```bash
 # 编译 BOX-3 版本（LVGL UI）
-./build.sh contest2026_031_niudanxianqianchong/board/esp32s3-box-3/configs/smart_home -j8
+./build.sh vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/ -j8
 
 # 烧录到设备
 # 方法一：esptool

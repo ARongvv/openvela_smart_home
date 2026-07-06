@@ -4,6 +4,26 @@
 
 本 demo 旨在展示产品级嵌入式 Agent 的工程结构，而非仅演示如何调用一次模型。
 
+## 文档索引
+
+README 只保留项目结构、核心能力和常用构建流程。更细的设计、排障和对外材料按用途放在
+`docs/` 目录：
+
+| 文档 | 定位 | 适合什么时候看 |
+|------|------|----------------|
+| [docs/dual-platform-guide.md](docs/dual-platform-guide.md) | 双平台构建与运行主指南 | 接入 `openvela_smarthome`、构建 Goldfish/ESP32-S3、部署资源、排查构建问题 |
+| [docs/esp32s3-box.md](docs/esp32s3-box.md) | ESP32-S3-BOX-3 真机运行方案 | 调试 Wi-Fi、LittleFS、LVGL、触摸、API key 和资源烧录 |
+| [docs/dev.md](docs/dev.md) | 开发联调记录 | 追溯 HTTPS、mbedTLS、触摸、资源分区、网络等历史问题和修复思路 |
+| [docs/ui-design.md](docs/ui-design.md) | LVGL UI 设计规范 | 继续迭代 Panel、Chat、Settings、导航、错误态和视觉规范 |
+| [docs/chat-thinking-chain.md](docs/chat-thinking-chain.md) | Chat 可解释事件链设计 | 调整 cAGENT event、工具调用卡片和模型响应展示 |
+| [docs/environment-simulation.md](docs/environment-simulation.md) | 环境模拟设计 | 理解 Temp/Humidity/Light 如何进入 `get_home_status` 和 Agent context |
+| [docs/multi-llm-backend.md](docs/multi-llm-backend.md) | 多 LLM 后端与安全管控方案 | 扩展 Settings 页、后端 preset、API key 和模型配置校验 |
+| [docs/mbedtls-transport-route-b.md](docs/mbedtls-transport-route-b.md) | HTTPS transport 解耦方案 | 处理 ESP32-S3 Wi-Fi/HAL mbedTLS 与 apps mbedTLS 冲突 |
+| [docs/espidf-iot-contest-proposal.md](docs/espidf-iot-contest-proposal.md) | ESP-IDF 方向参赛文案 | 复用 smart_home/cAGENT 能力撰写 ESP-IDF AIoT 申报材料 |
+| [docs/基于 openvela智能体 的智能家居控制系统的比赛.md](<docs/基于 openvela智能体 的智能家居控制系统的比赛.md>) | 赛题/任务说明 | 查看项目背景、评分点和交付要求 |
+
+维护原则：`dual-platform-guide.md` 是构建运行事实来源；`dev.md` 是历史排障记录；参赛/申报材料不作为工程构建依据。
+
 ## 架构
 
 ```text
@@ -244,6 +264,23 @@ smart_home 当前维护两条主要运行路径：
 
 不要把真实 API key 提交到 Git；已经暴露过的 key 应在服务商后台吊销并重新生成。后续产品化建议接入平台安全存储，不建议把 key 持久化到普通 JSON 文件。
 
+### Wi-Fi
+
+Goldfish 模拟器使用 Ethernet `eth0`，不需要 Wi-Fi 配置。ESP32-S3-BOX-3 真机需要在启动 `smart_home` 前完成 Wi-Fi 配置。
+
+可以在设备 `/data` 分区写入运行时配置：
+
+```bash
+echo '{"ssid":"你的WiFi名称","password":"你的WiFi密码"}' > /data/wapi.conf
+```
+
+也可以修改 Kconfig 默认值后重新构建：
+
+```text
+CONFIG_SMART_HOME_WIFI_SSID="你的WiFi名称"
+CONFIG_SMART_HOME_WIFI_PASSWORD="你的WiFi密码"
+```
+
 ### 资源路径
 
 运行时统一读取：
@@ -260,13 +297,13 @@ smart_home 当前维护两条主要运行路径：
 Goldfish 推送资源：
 
 ```bash
-adb push apps/packages/demos/smart_home/res /data/
+adb push packages/demos/smart_home/res /data/
 ```
 
 ESP32-S3-BOX-3 生成并烧录 LittleFS data 镜像：
 
 ```bash
-WITH_ICONS=1 bash contest2026_031_niudanxianqianchong/scripts/make_box3_littlefs_data_image.sh
+WITH_ICONS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
   write-flash 0xe00000 out/box3_littlefs_data/data_lfs.bin
 ```
@@ -430,7 +467,7 @@ make -C nuttx distclean
 
 | 现象 | 原因 | 处理 |
 |------|------|------|
-| `File Make.defs could not be found` | 使用了 contest goldfish defconfig 原路径 | 改用 `vendor/openvela/boards/vela/configs/goldfish-smart_home/` |
+| `File Make.defs could not be found` | 直接使用了本仓库 `board/goldfish-arm64` 路径作为构建配置 | 将 defconfig 软链接到 `vendor/openvela/boards/vela/configs/goldfish-smart_home/` 后再构建 |
 | `could not load kernel` | `cmake_out/.../nuttx` 不存在或软链接断链 | 检查 `ln -sf ../../nuttx/nuttx .../nuttx` |
 | `smart_home_agent_app_init failed: -13` | `/data/res/skills` 未部署 | ADB 推送资源或烧录 LittleFS |
 | Goldfish 显示 Wi-Fi 失败 | 旧版本把 Wi-Fi 状态当网络状态 | 当前代码区分 `eth0` 与 `wlan0`，请重新构建 |
