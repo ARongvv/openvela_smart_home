@@ -4,8 +4,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-FONT_DIR="${REPO_ROOT}/contest2026_031_niudanxianqianchong/demos/smart_home/res/fonts"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+FONT_DIR="${PROJECT_ROOT}/demos/smart_home/res/fonts"
 CHARS_FILE="${FONT_DIR}/chars.txt"
 
 # ---- Build character set ----

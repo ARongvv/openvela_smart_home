@@ -2,16 +2,17 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-SMART_HOME_DIR="${REPO_ROOT}/contest2026_031_niudanxianqianchong/demos/smart_home"
-OUT_DIR="${REPO_ROOT}/out/box3_littlefs_data"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+OPENVELA_ROOT="$(cd "${PROJECT_ROOT}/.." && pwd)"
+SMART_HOME_DIR="${PROJECT_ROOT}/demos/smart_home"
+OUT_DIR="${OPENVELA_ROOT}/out/box3_littlefs_data"
 STAGING_DIR="${OUT_DIR}/staging"
 
 DATA_SIZE="${DATA_SIZE:-0x100000}"
 BLOCK_SIZE="${BLOCK_SIZE:-4096}"
 PAGE_SIZE="${PAGE_SIZE:-1024}"
 OUT_IMAGE="${OUT_IMAGE:-${OUT_DIR}/data_lfs.bin}"
-MKLITTLEFS="${MKLITTLEFS:-${REPO_ROOT}/vendor/artinchip/tools/scripts/mklittlefs}"
+MKLITTLEFS="${MKLITTLEFS:-${OPENVELA_ROOT}/vendor/artinchip/tools/scripts/mklittlefs}"
 WITH_ICONS="${WITH_ICONS:-0}"
 WITH_FONTS="${WITH_FONTS:-0}"
 

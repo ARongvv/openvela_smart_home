@@ -32,18 +32,18 @@ source build/envsetup.sh
 
 # 终端 2：并行运行补丁
 cd /home/arongw/openvela
-bash contest2026_031_niudanxianqianchong/scripts/fix_box3_mbedtls_header_priority.sh
-bash contest2026_031_niudanxianqianchong/scripts/fix_box3_mbedtls_disable_ccm.sh &
-bash contest2026_031_niudanxianqianchong/scripts/fix_box3_spinlock_initializer.sh &
+bash openvela_smarthome/scripts/fix_box3_mbedtls_header_priority.sh
+bash openvela_smarthome/scripts/fix_box3_mbedtls_disable_ccm.sh &
+bash openvela_smarthome/scripts/fix_box3_spinlock_initializer.sh &
 ```
 
 也可以一次运行全部（Fix 1 不需要等待，Fix 2 和 3 后台等待）：
 
 ```bash
 cd /home/arongw/openvela
-bash contest2026_031_niudanxianqianchong/scripts/fix_box3_mbedtls_header_priority.sh
-bash contest2026_031_niudanxianqianchong/scripts/fix_box3_mbedtls_disable_ccm.sh &
-bash contest2026_031_niudanxianqianchong/scripts/fix_box3_spinlock_initializer.sh &
+bash openvela_smarthome/scripts/fix_box3_mbedtls_header_priority.sh
+bash openvela_smarthome/scripts/fix_box3_mbedtls_disable_ccm.sh &
+bash openvela_smarthome/scripts/fix_box3_spinlock_initializer.sh &
 ```
 
 ## 各脚本详细说明
