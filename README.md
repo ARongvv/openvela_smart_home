@@ -29,6 +29,16 @@ SmartHome AI Agent 是一款运行在 openvela（NuttX RTOS 实时操作系统�
 | 开源合规 | 提供 LICENSE、NOTICE 和 THIRD-PARTY-NOTICES，说明自研代码与第三方软件/资源许可 | `LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES` |
 | 运行演示 | 提供演示 GIF、演示视频和 AI Coding 日志目录 | `logs/` |
 
+**已覆盖的复赛拓展项：**
+
+| 复赛拓展项 | 完成情况 | 本项目对应实现 | 位置 |
+|------------|----------|----------------|------|
+| A. 技能文件编写 | 已完成 | 提供 5 个 Markdown Skill，覆盖设备控制、安全规则、场景定义、定时器策略和天气感知；应用可通过 `read_skill` 按需读取完整策略 | `demos/smart_home/res/skills/` |
+| D. 多 LLM 后端适配 | 已完成 | 支持 DeepSeek、Kimi、通义千问、OpenAI 和自定义 OpenAI-compatible 后端，可在 LVGL Settings 页面运行时切换 | `demos/smart_home/src/config/` |
+| F. UI 展示与交互 | 已完成 | 提供 LVGL 图形界面，包含设备面板、AI 对话、模型设置页面，并展示工具调用状态和设备状态 | `demos/smart_home/src/ui/lvgl/` |
+| G. 开发板适配 | 已完成 | 适配 ESP32-S3-BOX-3 真机，提供板级配置、LCD、GT911 触摸、Wi-Fi 和 LittleFS data 镜像部署流程 | `board/esp32s3-box-3/` |
+| E. 安全增强 | 部分覆盖 | 通过 Skill 和工具参数边界约束亮度、温度、设备操作路径；尚未扩展为通用命令黑白名单或文件权限测试集 | `demos/smart_home/res/skills/smart_home_safety.md` |
+
 ### 关于 cAGENT
 
 cAGENT 是本项目内自研的轻量级 C Agent core，用于在 openvela/NuttX 等资源受限环境中实现 ReAct 推理循环。它的设计参考了 openvela `packages/ai_agent` 的端侧 Agent 架构、工具调用流程和部分 openvela 运行时经验，其中 openvela HTTPS runtime 的实现也参考了 `ai_agent/src/infra/vela_tls.c` 的 mbedTLS/NuttX 适配思路。
