@@ -285,7 +285,7 @@ cd openvela
 source build/envsetup.sh
 
 ## 或者
-source <openvela-workspace>/myenv/bin/activate
+source openvela/myenv/bin/activate
 
 # 首次或跨架构切换时，必须 distclean
 make -C nuttx distclean
@@ -473,7 +473,7 @@ ln -s ../../nuttx/nuttx cmake_out/vela_goldfish-arm64-v8a-ap/nuttx
 
 # 验证
 readlink -f cmake_out/vela_goldfish-arm64-v8a-ap/nuttx
-# 应输出: <openvela-workspace>/nuttx/nuttx
+# 应输出: openvela/nuttx/nuttx
 ```
 
 同时确保其他构建产物也已复制到 cmake_out：
@@ -490,7 +490,7 @@ cp nuttx/vela_*.bin cmake_out/vela_goldfish-arm64-v8a-ap/
 **现象**：
 
 ```text
-make[1]: *** 没有规则可制作目标"<openvela-workspace>/nuttx/include/arch/xtensa/core.h"，
+make[1]: *** 没有规则可制作目标"openvela/nuttx/include/arch/xtensa/core.h"，
 由"cxa_default_handlers.o" 需求。 停止。
 ```
 

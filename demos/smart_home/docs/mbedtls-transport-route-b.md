@@ -384,7 +384,7 @@ configs/smart_home_tls/
 BOX-3 第一阶段验证命令：
 
 ```bash
-cd <openvela-workspace>
+cd openvela
 source build/envsetup.sh
 
 ./build.sh \
