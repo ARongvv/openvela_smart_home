@@ -15,6 +15,7 @@ SmartHome AI Agent 是一款运行在 openvela（NuttX RTOS 实时操作系统�
 - **双模 UI**：Console 命令行 + LVGL 图形界面（设备面板 / AI 对话 / 设置三页面）
 - **多模型热切换**：运行时切换 DeepSeek、Kimi、通义千问、OpenAI 后端，无需重编译
 - **跨平台**：QEMU 模拟器 + ESP32-S3-BOX-3 真机，一次开发多端部署
+- **ESP32-S3-BOX-3 适配**：提供 ESP32-S3-BOX-3（ 与ESP32-S3-BOX有所不同） 板级配置、触摸屏/LCD/LittleFS 资源部署和真机运行流程
 
 ### 关于 cAGENT
 
