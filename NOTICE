@@ -6,4 +6,8 @@ Xiaomi Corporation (https://www.mi.com/).
 
 This project includes the following components:
 - smart_home: Smart home AI Agent demo application
-- cagent: openvela AI Agent framework (ReAct engine)
+- cAGENT: in-tree embedded Agent core built for this project. cAGENT is
+  implemented as project code and follows the Apache License 2.0 used by this
+  repository. Its architecture and selected runtime techniques reference the
+  openvela packages/ai_agent project, which is also distributed under the
+  Apache License 2.0.
