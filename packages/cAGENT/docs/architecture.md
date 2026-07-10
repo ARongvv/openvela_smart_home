@@ -25,8 +25,15 @@ user input
 
 ## 当前状态
 
-当前仓库已经建立了目录骨架，但大多数文件仍是空文件或注释占位。也就是说，
-项目目前处于 **架构骨架阶段**，还不是可编译、可链接、可接入的库。
+当前仓库已经从早期“架构骨架阶段”推进到可接入的核心库阶段。源码中已经包含
+公共 API、同步 ReAct loop、模型 provider、工具/Skill/context/session 管理、
+OpenAI-compatible provider、openvela runtime 适配、Kconfig profiles 和
+CMake/NuttX 构建入口。
+
+仍在演进中的方向包括：更完整的长期 memory/snapshot、异步/流式调用、更细粒度
+policy API、更多平台 runtime 的生产级实现，以及围绕调试、统计和安全管控的
+增强能力。历史计划文档中的“空文件/不可编译”描述仅反映早期阶段，当前行为应
+以 `include/`、`src/`、`Kconfig` 和 `CMakeLists.txt` 为准。
 
 当前文件结构：
 
@@ -40,6 +47,8 @@ cAGENT/
 │       ├── event.h
 │       ├── memory.h
 │       ├── model.h
+│       ├── model_openai.h
+│       ├── model_openai_compat.h
 │       ├── policy.h
 │       ├── runtime.h
 │       ├── session.h
@@ -52,9 +61,12 @@ cAGENT/
 │   │   ├── agent_core.c
 │   │   ├── agent_event.c
 │   │   ├── agent_loop.c
+│   │   ├── config_load.c
 │   │   └── context_builder.c
 │   ├── llm/
 │   │   ├── llm_internal.h
+│   │   ├── model.c
+│   │   ├── model_mock.c
 │   │   ├── model_openai.c
 │   │   ├── llm_parse.c
 │   │   └── llm_router.c
@@ -65,8 +77,12 @@ cAGENT/
 │   ├── runtime/
 │   │   ├── runtime.c
 │   │   ├── runtime.h
+│   │   ├── runtime_espidf.c
+│   │   ├── runtime_espidf.h
 │   │   ├── runtime_openvela.c
-│   │   └── runtime_openvela.h
+│   │   ├── runtime_openvela.h
+│   │   ├── runtime_stm32.c
+│   │   └── runtime_stm32.h
 │   ├── skills/
 │   │   ├── skill_registry.c
 │   │   └── skills_internal.h
@@ -77,6 +93,8 @@ cAGENT/
 │   │   └── tools_internal.h
 │   └── types_internal.h
 ├── docs/
+│   ├── README.md
+│   ├── api_reference.md
 │   ├── architecture.md
 │   └── plan.md
 ├── CMakeLists.txt
@@ -85,34 +103,26 @@ cAGENT/
 └── LICENSE
 ```
 
-已经明确的架构方向：
+已经落地的核心模块：
 
-- 使用 `include/agent.h` 作为聚合入口。
-- 使用 `include/cagent/*.h` 暴露稳定公共 API。
-- 使用 `src/core` 放 Agent 生命周期和推理循环。
-- 使用 `src/tools` 放工具注册表、schema 构建和 guard。
-- 使用 `src/skills` 放 Skill 注册和上下文注入。
-- 使用 `src/memory` 放 session、memory、snapshot 相关逻辑。
-- 使用 `src/llm` 放模型抽象、OpenAI-compatible adapter、parser 和可选 router。
-- 使用 `src/runtime` 放平台抽象和 openvela runtime 适配。
+- `include/agent.h` 作为聚合入口，应用代码不需要 include `src/` 内部头文件。
+- `include/cagent/*.h` 暴露 agent、model、tool、skill、context、session、runtime、event 等公共 API。
+- `src/core` 实现 Agent 生命周期、同步 `agent_run()` 外壳、事件回调、配置加载和 ReAct loop。
+- `src/tools` 实现工具注册表、OpenAI-compatible tools schema 构建和 tool guard。
+- `src/skills` 实现 Skill 注册、排序和上下文注入。
+- `src/memory` 实现 session 管理、turn 淘汰、tool_calls/tool result 消息构建和基础 memory 占位。
+- `src/llm` 实现模型抽象、mock model、OpenAI-compatible adapter、响应解析和 provider router。
+- `src/runtime` 实现平台抽象，当前以 openvela runtime 为主要在线路径，并保留 ESP-IDF/STM32 适配边界。
+- `Kconfig` 提供 profile、capacity、buffer、runtime 和 model provider 裁剪选项。
+- `CMakeLists.txt` 提供 NuttX/openvela 集成构建入口。
 
-尚未实现的关键能力：
+仍需继续完善的能力：
 
-- 公共类型和错误码。
-- `agent_create()` / `agent_destroy()`。
-- `agent_run()` 或 `agent_chat()`。
-- ReAct loop。
-- event callback。
-- policy callback。
-- timeout and cooperative cancel。
-- tool registry。
-- skill registry。
-- context provider registry。
-- session memory。
-- model provider 抽象。
-- runtime 默认实现。
-- CMake/Kconfig 构建。
-- host mock demo 和测试。
+- 长期 memory/snapshot 的生产级存储实现。
+- 更丰富的 policy/stats/debug 公共 API。
+- 异步或流式 model 调用。
+- ESP-IDF/STM32 runtime 的完整联网/TLS 实现。
+- 更系统的 host 单元测试和协议兼容测试。
 
 ## 设计原则
 

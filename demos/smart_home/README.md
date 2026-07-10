@@ -1,8 +1,10 @@
 # smart_home
 
-智能家居 cAGENT demo 骨架。将 agent 组装、本地工具、领域 Skill、虚拟设备状态和终端 UI 分离，开发者后续可将虚拟设备层替换为真实智能家居驱动。
+智能家居smart_home以 cAGENT 骨架在上层搭建业务和应用。将 agent 组装、本地工具、领域 Skill、虚拟设备状态和终端 UI 分离，开发者后续可将虚拟设备层替换为真实智能家居驱动。
 
 本 demo 旨在展示产品级嵌入式 Agent 的工程结构，而非仅演示如何调用一次模型。
+
+
 
 ## 文档索引
 
@@ -246,7 +248,7 @@ smart_home 当前维护两条主要运行路径：
 - Linux 主机，已完成 openvela 工具链安装和 `source build/envsetup.sh`。
 - Goldfish 需要 QEMU/emulator、ADB 和 `aarch64-none-elf-gcc`。
 - ESP32-S3-BOX-3 需要 `esptool`、串口工具和 Xtensa/ESP32-S3 构建依赖。
-- cAGENT 位于 `packages/cAGENT/`，由 openvela 子模块提供。
+- cAGENT 位于 `packages/cAGENT/`，是本项目内自研的 Agent core；其架构和部分运行时实现经验参考 openvela `packages/ai_agent`。
 
 ### API Key
 

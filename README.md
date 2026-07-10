@@ -16,6 +16,35 @@ SmartHome AI Agent 是一款运行在 openvela（NuttX RTOS 实时操作系统�
 - **多模型热切换**：运行时切换 DeepSeek、Kimi、通义千问、OpenAI 后端，无需重编译
 - **跨平台**：QEMU 模拟器 + ESP32-S3-BOX-3 真机，一次开发多端部署
 
+### 关于 cAGENT
+
+cAGENT 是本项目内自研的轻量级 C Agent core，用于在 openvela/NuttX 等资源受限环境中实现 ReAct 推理循环。它的设计参考了 openvela `packages/ai_agent` 的端侧 Agent 架构、工具调用流程和部分 openvela 运行时经验，其中 openvela HTTPS runtime 的实现也参考了 `ai_agent/src/infra/vela_tls.c` 的 mbedTLS/NuttX 适配思路。
+
+开发 cAGENT 的初衷不是重新实现一个完整的 openvela AI Agent 产品，而是为 smart_home 提供一个更小、更聚焦、更容易裁剪和讲清楚的 Agent 核心：应用层只关心智能家居设备、场景、Skill 和 UI，模型协议、工具编排、上下文拼装、会话预算、HTTP/TLS runtime 等通用能力由 cAGENT 统一承接。
+
+与 openvela `packages/ai_agent` 相比，cAGENT 的边界更窄，也更适合本项目的比赛交付和嵌入式演示：
+
+| 对比项 | openvela `packages/ai_agent` | 本项目 `packages/cAGENT` |
+|--------|------------------------------|--------------------------|
+| 定位 | 完整 AI Agent 框架和应用能力包 | 面向嵌入式 demo 的轻量 Agent core |
+| 覆盖范围 | 多 LLM、多通道、35+ 内置工具、MCP、语音、视觉、多节点协作 | ReAct loop、工具注册、上下文、session、Skill、模型 provider、runtime 抽象 |
+| 接入方式 | CLI、飞书、微信、WebSocket、MQTT、Voice、Node、MCP Client 等通道内置 | 不绑定具体入口，Console/LVGL/业务工具由 smart_home 应用层接入 |
+| 工具体系 | 提供搜索、文件、Shell、相机、传感器、飞书、音乐、MCP 等通用工具 | 只提供工具注册和 JSON Schema 生成，9 个智能家居工具由 smart_home 注册 |
+| 资源策略 | 通过 Kconfig 关闭可选模块，适配更多通用设备形态 | 通过 Tiny/Default/ReAct profile 控制工具数、Skill 数、buffer 和单次运行限制 |
+| 项目关系 | openvela 中的通用 AI Agent 参考实现 | openvela_smarthome 实际使用的自研 Agent core，不作为第三方依赖列入 |
+
+cAGENT 当前已经实现的核心功能包括：
+
+- `agent_run_simple()` 和 ReAct 多步工具调用循环
+- OpenAI-compatible 模型 provider，以及 DeepSeek、Kimi、通义千问、OpenAI、自定义后端的接入基础
+- LLM tool 注册、参数描述和 JSON Schema 生成
+- session 管理、历史消息拼装和轮次级预算控制
+- context provider 和 Markdown Skill 注册，用于把设备状态、领域规则和安全策略注入 prompt
+- event callback，用于把 Agent 思考、工具调用、模型响应等过程反馈给 Console/LVGL UI
+- openvela/NuttX runtime 适配，包括日志、时间、锁、内存分配和可选 mbedTLS HTTPS 请求
+
+这样的拆分让 smart_home 可以把 Agent 能力作为独立基础设施复用：后续如果替换为其他嵌入式业务场景，只需要更换工具、Skill、context provider 和 UI，不需要重写模型调用和 ReAct 编排逻辑。
+
 ---
 
 ## 二、快速开始
@@ -118,7 +147,7 @@ ln -sf ../../nuttx/nuttx cmake_out/vela_goldfish-arm64-v8a-ap/nuttx
 
 # 启动模拟器并部署资源
 ./emulator.sh cmake_out/vela_goldfish-arm64-v8a-ap
-## 或者指定宽高启动
+# 或者指定宽高启动
 ./emulator.sh cmake_out/vela_goldfish-arm64-v8a-ap \
   -skin 800x480
 
@@ -173,7 +202,7 @@ openvela_smarthome/
 ├── README.md                    # 本文档
 ├── LICENSE                      # Apache License 2.0
 ├── NOTICE                       # 版权声明
-├── THIRD-PARTY-NOTICES          # 第三方依赖许可声明
+├── THIRD-PARTY-NOTICES          # 第三方软件与资源许可声明
 ├── .gitignore
 │
 ├── demos/
@@ -363,7 +392,84 @@ Agent 回复: "已为您开启睡眠模式：客厅灯已关闭，卧室灯调�
 
 ---
 
-## 七、技术栈
+## 七、嵌入式资源与限制
+
+smart_home 运行在 openvela/NuttX 上，核心约束来自 cAGENT 的 Kconfig profile、
+编译期 buffer 上限、单次 `agent_run` 运行限制，以及 LVGL/网络/TLS 等平台资源。
+
+### 7.1 cAGENT 容量上限
+
+cAGENT 的编译期上限采用三级优先级：
+
+```text
+直接定义 CAGENT_* 宏 > Kconfig CONFIG_CAGENT_* > 代码默认值
+```
+
+smart_home 的 Kconfig 会选择 `CAGENT_PROFILE_REACT_DEFAULTS`，用于支持多工具、
+Markdown Skill 和 OpenAI-compatible tool calling。主要容量如下：
+
+| 项 | 代码默认值 | Tiny | ReAct / smart_home | 作用 |
+|----|-----------:|-----:|-------------------:|------|
+| 最大工具数 | 12 | 8 | 16 | 可注册的 LLM tools 数量 |
+| 最大 Skill 数 | 8 | 4 | 8 | 可注册的领域策略数量 |
+| 最大 context provider 数 | 8 | 4 | 8 | 动态上下文来源数量 |
+| 最大 session 数 | 4 | 2 | 4 | 会话槽位数量 |
+| 每 session 最大消息数 | 24 | 12 | 24 | 历史消息保留上限 |
+
+smart_home 当前注册 9 个 LLM 可见工具，因此 Tiny 档的 `8 tools` 不够；应使用
+ReAct 档，或手动设置 `CONFIG_CAGENT_MAX_TOOLS >= 9`。
+
+### 7.2 上下文与 buffer 预算
+
+cAGENT 将 prompt 相关内存拆成多个 buffer，避免单一“大 context”掩盖真实瓶颈：
+
+| Buffer | 代码默认值 | Tiny | ReAct / smart_home | 用途 |
+|--------|-----------:|-----:|-------------------:|------|
+| `CAGENT_CONTEXT_BUFFER_SIZE` | 4096 | 2048 | 4096 | 兼容基础值 |
+| `CAGENT_SYSTEM_CONTEXT_BUFFER_SIZE` | 4096 | 2048 | 4096 | system prompt、Skill、context provider 输出 |
+| `CAGENT_TOOL_SCHEMA_BUFFER_SIZE` | 4096 | 4096 | 8192 | OpenAI-compatible tools schema |
+| `CAGENT_MESSAGES_BUFFER_SIZE` | 4096 | 2048 | 4096 | session messages JSON |
+| `CAGENT_HTTP_REQUEST_BUFFER_SIZE` | 4096 | 4096 | 12288 | HTTP 请求体 |
+| `CAGENT_HTTP_RESPONSE_BUFFER_SIZE` | 4096 | 4096 | 8192 | HTTP 响应体 |
+
+单次 `agent_run` 会申请 request arena，基础大小约为：
+
+```text
+system_context + tool_schema + messages + request_arena_extra
+```
+
+默认档约为 `4096 + 4096 + 4096 = 12KB`；smart_home 的 ReAct 档约为
+`4096 + 8192 + 4096 = 16KB`。HTTP request/response buffer 属于模型 provider
+的请求/响应缓冲，不等同于 request arena，但同样会影响联网调用时的内存峰值。
+
+### 7.3 单次运行限制
+
+`agent_limits_t` 和 Kconfig 共同限制每次 ReAct 推理，避免嵌入式设备上无限循环或
+长时间占用资源：
+
+| 项 | 代码默认值 | Tiny | ReAct / smart_home | 作用 |
+|----|-----------:|-----:|-------------------:|------|
+| 最大 ReAct 步数 | 8 | 4 | 10 | 单次请求最多模型/工具迭代轮数 |
+| 总超时 | 30000ms | 15000ms | 45000ms | 单次 `agent_run` 总耗时上限 |
+| 模型调用超时 | 15000ms | 10000ms | 30000ms | 单次 LLM HTTP 调用上限 |
+| 工具调用超时 | 3000ms | 2000ms | 5000ms | 单次本地 tool 执行上限 |
+| 输出 token 预算 | 512 | 256 | 768 | 映射到 provider 的 max output tokens |
+
+此外，smart_home 任务栈默认 `CONFIG_SMART_HOME_DEMO_STACKSIZE=32768`。LVGL UI、
+网络栈、TLS、文件系统和模型 HTTP buffer 会带来额外平台开销。
+
+### 7.4 smart_home 资源建议
+
+- Goldfish 模拟器建议使用 ReAct 档，便于调试完整 tools schema、多轮对话和 Skill 读取。
+- ESP32-S3-BOX-3 真机也使用 ReAct 档起步，因为 9 个工具和 5 个 Markdown Skill 已超过 Tiny 档的工具容量。
+- 若出现 `AGENT_ERROR_CONTEXT_OVERFLOW(-8)`，优先检查 system context、Skill 注入量和 `CAGENT_SYSTEM_CONTEXT_BUFFER_SIZE`。
+- 若出现 `AGENT_ERROR_LIMIT(-5)`，优先检查 tools schema、messages buffer、session 消息数或工具数量上限。
+- `read_skill` 用于降低常驻上下文占用：常用安全策略可以全量注入，场景/天气等长 Skill 可按需读取。
+- README 不给出精确 RAM/ROM 占用数字；正式发布前应以 `size`、map 文件或运行期内存统计为准。
+
+---
+
+## 八、技术栈
 
 | 层次 | 技术 |
 |------|------|
@@ -378,23 +484,26 @@ Agent 回复: "已为您开启睡眠模式：客厅灯已关闭，卧室灯调�
 
 ---
 
-## 八、开源协议与合规
+## 九、开源协议与合规
 
 | 文件 | 说明 |
 |------|------|
 | `LICENSE` | Apache License 2.0 |
 | `NOTICE` | 版权归属声明 |
-| `THIRD-PARTY-NOTICES` | 所有第三方依赖的许可声明（cAGENT、LVGL、libuv、cJSON、mbedTLS、FreeType、MiSans、lodepng/libpng） |
+| `THIRD-PARTY-NOTICES` | 第三方软件与资源许可声明（LVGL、libuv、mbedTLS、FreeType、MiSans、Font Awesome Free、lodepng/libpng 等） |
 
-所有自研代码采用 Apache 2.0 协议。第三方依赖许可兼容性已验证：
-- Apache 2.0（cAGENT、mbedTLS）✓
-- MIT（LVGL、libuv、cJSON、lodepng）✓
-- FTL/GPL-2.0（FreeType）✓
-- MiSans 字体许可 ✓
+所有自研代码采用 Apache 2.0 协议。`cAGENT` 是本项目内自研 Agent core，
+其架构和部分运行时实现经验参考 openvela `packages/ai_agent`。第三方软件
+与资源按各自上游许可随项目声明：
+- Apache 2.0（mbedTLS）✓
+- MIT / permissive（LVGL、libuv、lodepng、libpng）✓
+- FTL 或 GPL-2.0-or-later（FreeType）✓
+- MiSans 字体许可（MiSans 与子集字体）✓
+- SIL OFL 1.1（Font Awesome Free 生成的 LVGL 图标字体数据）✓
 
 ---
 
-## 九、演示与日志
+## 十、演示与日志
 
 ### 运行演示
 

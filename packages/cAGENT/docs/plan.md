@@ -1,5 +1,9 @@
 # cAGENT Implementation Plan
 
+> 状态说明：本文档保留为早期实现计划和阶段拆解记录。当前仓库已经超过
+> “目录骨架/不可编译”阶段，实际能力请以 `include/`、`src/`、`Kconfig`、
+> `CMakeLists.txt` 和 [README.md](../README.md) 为准。
+
 ## 目标
 
 本文档把 `docs/architecture.md` 拆成可执行的开发计划。目标不是一次性实现完整
@@ -22,31 +26,43 @@ Agent 框架，而是逐步把当前骨架推进到：
 
 ## 当前状态
 
-当前仓库已有目录和注释骨架：
+当前仓库已经具备可接入的 cAGENT core 基线：
 
 ```text
 include/agent.h
 include/cagent/*.h
-src/core/*
-src/tools/*
-src/skills/*
-src/memory/*
-src/llm/*
-src/runtime/*
+src/core/agent_core.c
+src/core/agent_loop.c
+src/core/context_builder.c
+src/llm/model.c
+src/llm/model_mock.c
+src/llm/model_openai.c
+src/tools/tool_registry.c
+src/tools/tool_schema.c
+src/tools/tool_guard.c
+src/skills/skill_registry.c
+src/memory/session_mgr.c
+src/runtime/runtime.c
+src/runtime/runtime_openvela.c
 docs/architecture.md
 docs/plan.md
 ```
 
-当前缺口：
+已经完成的基线能力：
 
-- public API 还没有类型和函数声明。
-- core 还没有 `agent_create()` / `agent_destroy()` / `agent_run()`。
-- runtime 还没有 fallback。
-- tool registry、schema、guard 还没有实现。
-- context provider、skill registry、session manager 还没有实现。
-- model provider、mock model、OpenAI-compatible adapter 还没有实现。
-- CMake/Kconfig 还不可用。
-- examples/tests 目录还不存在。
+- public API、错误码、limits、request/response 类型已经在 `include/` 中定义。
+- `agent_create()`、`agent_destroy()`、`agent_run()`、`agent_run_simple()`、`agent_cancel()` 已实现。
+- tool registry、schema 构建、guard 和本地工具执行路径已实现。
+- context provider、Skill registry、session manager 和 turn eviction 已实现。
+- model provider 抽象、mock model、OpenAI-compatible adapter 已实现。
+- openvela runtime、Kconfig profile、CMake/NuttX 构建入口已接入。
+
+仍建议按计划继续推进的缺口：
+
+- host examples/tests 体系仍需补齐。
+- 长期 memory/snapshot 仍是占位或规划能力。
+- 异步/流式接口、更多 policy/stats/debug API 仍需设计收敛。
+- ESP-IDF/STM32 runtime 需要按目标板补齐生产级 HTTP/TLS/时间/锁实现。
 
 ## 阶段划分
 
