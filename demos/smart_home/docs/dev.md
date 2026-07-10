@@ -100,7 +100,7 @@ ESP32-S3 esp_random()
 ### 1.4 重新编译和烧录
 
 ```sh
-cd /home/arongw/openvela
+cd <openvela-workspace>
 source build/envsetup.sh
 
 ./build.sh \
@@ -251,7 +251,7 @@ configs/smart_home/defconfig
 当前处理策略：
 
 ```sh
-cd /home/arongw/openvela
+cd <openvela-workspace>
 source build/envsetup.sh
 
 ./build.sh \
@@ -569,7 +569,7 @@ LVGL UI 还会加载 PNG 图标：
 因此生成 LittleFS 镜像时要打开 `WITH_ICONS=1`：
 
 ```sh
-cd /home/arongw/openvela
+cd <openvela-workspace>
 WITH_ICONS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 ```
 
@@ -591,7 +591,7 @@ esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 write-flash \
 ### 5.4 编译和烧录固件
 
 ```sh
-cd /home/arongw/openvela
+cd <openvela-workspace>
 source build/envsetup.sh
 
 ./build.sh \

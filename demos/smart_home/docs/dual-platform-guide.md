@@ -11,7 +11,7 @@
 `openvela_smarthome` 作为独立仓库提交。拉取到 openvela 工作区根目录后，需要通过软链接接入 openvela 的标准应用、包和板级配置路径：
 
 ```bash
-cd /home/arongw/openvela
+cd <openvela-workspace>
 git clone <your-openvela-smarthome-repo-url> openvela_smarthome
 source build/envsetup.sh
 
@@ -201,7 +201,7 @@ CONFIG_INIT_STACKSIZE=32768
 ### 4.3 构建与烧录
 
 ```bash
-cd /home/arongw/openvela
+cd <openvela-workspace>
 source build/envsetup.sh
 
 # 构建
@@ -281,11 +281,11 @@ CONFIG_SMART_HOME_DEMO_DATA_ROOT="/data"
 ### 5.3 构建与运行
 
 ```bash
-cd /home/arongw/openvela
+cd <openvela-workspace>
 source build/envsetup.sh
 
 ## 或者
-source /home/arongw/openvela/myenv/bin/activate
+source <openvela-workspace>/myenv/bin/activate
 
 # 首次或跨架构切换时，必须 distclean
 make -C nuttx distclean
@@ -344,7 +344,7 @@ undefined reference to `smart_home_main'
 **切换平台的标准流程**：
 
 ```bash
-cd /home/arongw/openvela/nuttx
+cd <openvela-workspace>/nuttx
 make clean                     # 清除所有 .o 文件
 rm -f .config                  # 删除旧配置
 rm -f include/arch             # 删除架构符号链接
@@ -473,7 +473,7 @@ ln -s ../../nuttx/nuttx cmake_out/vela_goldfish-arm64-v8a-ap/nuttx
 
 # 验证
 readlink -f cmake_out/vela_goldfish-arm64-v8a-ap/nuttx
-# 应输出: /home/arongw/openvela/nuttx/nuttx
+# 应输出: <openvela-workspace>/nuttx/nuttx
 ```
 
 同时确保其他构建产物也已复制到 cmake_out：
@@ -490,7 +490,7 @@ cp nuttx/vela_*.bin cmake_out/vela_goldfish-arm64-v8a-ap/
 **现象**：
 
 ```text
-make[1]: *** 没有规则可制作目标"/home/arongw/openvela/nuttx/include/arch/xtensa/core.h"，
+make[1]: *** 没有规则可制作目标"<openvela-workspace>/nuttx/include/arch/xtensa/core.h"，
 由"cxa_default_handlers.o" 需求。 停止。
 ```
 

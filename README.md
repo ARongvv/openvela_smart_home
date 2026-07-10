@@ -54,15 +54,19 @@ cAGENT 当前已经实现的核心功能包括：
 本仓库作为独立提交仓库使用，建议放在 openvela 工作区根目录下：
 
 ```bash
-cd /home/arongw/openvela
-git clone <your-openvela-smarthome-repo-url> openvela_smarthome
+cd <openvela-workspace>
+git clone https://gitlink.org.cn/arongw/openvela_smarthome.git openvela_smarthome
 source build/envsetup.sh
 ```
+
+其中 `<openvela-workspace>` 表示本机 openvela 源码根目录，例如 `~/openvela`。
+请保持克隆后的目录名为 `openvela_smarthome`，后续软链接命令会按这个目录名引用
+应用、cAGENT 和板级配置文件。
 
 拉取后将本仓库软链接到 openvela 标准构建位置：
 
 ```bash
-cd /home/arongw/openvela
+cd <openvela-workspace>
 
 # 应用和 cAGENT
 mkdir -p packages/demos
@@ -135,7 +139,7 @@ CONFIG_SMART_HOME_WIFI_PASSWORD="你的WiFi密码"
 
 ```bash
 # 编译 goldfish-arm64 版本（Console UI）
-cd /home/arongw/openvela
+cd <openvela-workspace>
 source build/envsetup.sh
 ./build.sh vendor/openvela/boards/vela/configs/goldfish-smart_home/ -j8
 
@@ -165,7 +169,7 @@ nsh> smart_home                     # LVGL UI 或 Console 交互模式
 #### 编译和烧录
 ```bash
 # 编译 BOX-3 版本（LVGL UI）
-cd /home/arongw/openvela
+cd <openvela-workspace>
 source build/envsetup.sh
 rm -f nuttx/.config
 ./build.sh vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/ -j8

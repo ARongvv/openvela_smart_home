@@ -4,7 +4,7 @@
 但它现在最大的问题也来自这个“轻”：核心能力已经跑通，工程化契约还不够硬。开发者长期使用时，痛点会集中在可观测性、可扩展性、资源预算、安全策略和平台适配这几块。
 
 **一、Public API 不够完整**
-现在公开入口主要在 [agent.h](/home/arongw/openvela/packages/cAGENT/include/agent.h:1)，有 `agent_create()`、`agent_register_tool()`、`agent_skill_register()`、`agent_chat()`。
+现在公开入口主要在 [agent.h](../include/agent.h#L1)，有 `agent_create()`、`agent_register_tool()`、`agent_skill_register()`、`agent_chat()`。
 
 问题是：架构文档强调 context provider injection，但 `agent_context_register()` 目前不是正式 public API。对于真实产品，开发者很常见的需求是注入：
 
@@ -20,7 +20,7 @@
 优化方向：把 `agent_context_register()` 提升为稳定公开 API，并明确 provider 生命周期、优先级、buffer 限制和错误语义。
 
 **二、Tool 可见性和执行策略不一致**
-`agent_tool_t` 有 `AGENT_TOOL_FLAG_LLM_VISIBLE`、`SIDE_EFFECT`、`DISABLED`、`REQUIRES_CONFIRM`，这是好设计。但 [agent_schema_build](/home/arongw/openvela/packages/cAGENT/src/tools/agent_schema.c:22) 当前会遍历所有工具生成 schema，没有过滤 `LLM_VISIBLE` 或 `DISABLED`。
+`agent_tool_t` 有 `AGENT_TOOL_FLAG_LLM_VISIBLE`、`SIDE_EFFECT`、`DISABLED`、`REQUIRES_CONFIRM`，这是好设计。但 [agent_schema_build](../src/tools/agent_schema.c#L22) 当前会遍历所有工具生成 schema，没有过滤 `LLM_VISIBLE` 或 `DISABLED`。
 
 这会导致一个实际问题：模型可能看到不该看到的工具，然后调用它，最后 guard 再拒绝。对 Agent 来说，这会浪费 token、增加错误路径，也可能让模型误判系统能力。
 
@@ -32,7 +32,7 @@
 - guard 不应只是最后防线，schema 层也要做能力裁剪。
 
 **三、同步单实例模型简单，但并发能力弱**
-[agent_chat](/home/arongw/openvela/packages/cAGENT/src/core/agent_core.c:100) 用 `ctx->core.busy` 做全局 busy 锁。这对 MVP 很稳，但开发者实际接入时会遇到：
+[agent_chat](../src/core/agent_core.c#L100) 用 `ctx->core.busy` 做全局 busy 锁。这对 MVP 很稳，但开发者实际接入时会遇到：
 
 - 多 session 不能并发。
 - 一个慢 LLM 请求会阻塞整个 agent ctx。
@@ -50,7 +50,7 @@
 - 如果 core 要支持并发，至少从 session-level lock 开始，不要直接引入复杂 worker。
 
 **四、固定 buffer 策略适合嵌入式，但需要资源预算工具**
-现在很多限制是编译期常量：`AGENT_CONTEXT_MAX`、`AGENT_REQUEST_MAX`、`AGENT_TOOL_OUTPUT_MAX`、`AGENT_SESSION_CONTENT_MAX` 等，定义在 [types.h](/home/arongw/openvela/packages/cAGENT/include/agent/types.h:1)。
+现在很多限制是编译期常量：`AGENT_CONTEXT_MAX`、`AGENT_REQUEST_MAX`、`AGENT_TOOL_OUTPUT_MAX`、`AGENT_SESSION_CONTENT_MAX` 等，定义在 [types.h](../include/agent/types.h#L1)。
 
 这是嵌入式友好的，但开发者会经常踩这些坑：
 
@@ -68,7 +68,7 @@
 - Kconfig 中补齐所有关键 buffer 的配置项，而不是只暴露一部分。
 
 **五、Session 模型对 tool calling 友好，但还不够产品化**
-[agent_session.c](/home/arongw/openvela/packages/cAGENT/src/memory/agent_session.c:1) 的优点是知道 OpenAI tool calling 的消息顺序，淘汰历史时不会轻易留下孤立 tool message。
+[agent_session.c](../src/memory/agent_session.c#L1) 的优点是知道 OpenAI tool calling 的消息顺序，淘汰历史时不会轻易留下孤立 tool message。
 
 但问题也明显：
 
@@ -87,7 +87,7 @@
 - session 裁剪策略最好可配置：最近 N 轮、摘要、只保留 tool-free 对话等。
 
 **六、LLM 层目前绑定 OpenAI-compatible，抽象还浅**
-[agent_llm_openai.c](/home/arongw/openvela/packages/cAGENT/src/llm/agent_llm_openai.c:1) 目前直接构建 OpenAI-compatible 请求。这对 MVP 很实用，但长期会遇到：
+[agent_llm_openai.c](../src/llm/agent_llm_openai.c#L1) 目前直接构建 OpenAI-compatible 请求。这对 MVP 很实用，但长期会遇到：
 
 - 不同供应商 tool calling 字段略有差异。
 - 本地模型可能没有 tool_calls，只能 JSON mode。
@@ -102,9 +102,9 @@
 - 保持 OpenAI-compatible 为默认 backend。
 
 **七、Runtime 抽象是亮点，但 openvela HTTP 实现还偏 demo**
-`agent_runtime_t` 是这套架构最重要的嵌入式边界，见 [runtime.h](/home/arongw/openvela/packages/cAGENT/include/agent/runtime.h:1)。这个设计值得保留。
+`agent_runtime_t` 是这套架构最重要的嵌入式边界，见 [runtime.h](../include/agent/runtime.h#L1)。这个设计值得保留。
 
-但 [agent_runtime_openvela.c](/home/arongw/openvela/packages/cAGENT/src/runtime/agent_runtime_openvela.c:1) 里有几个产品化风险：
+但 [agent_runtime_openvela.c](../src/runtime/agent_runtime_openvela.c#L1) 里有几个产品化风险：
 
 - TLS 当前 `VERIFY_NONE`，安全上不能作为默认生产配置。
 - HTTP request 用固定栈 buffer 拼接，body 大时容易截断。
@@ -121,7 +121,7 @@
 - 所有日志走 `runtime.log`。
 
 **八、可观测性不足，调试 Agent 会痛**
-Agent 最难调的是“为什么模型这么做”。现在 event 有 request、LLM start/end、tool start/end、reply/error，见 [event.h](/home/arongw/openvela/packages/cAGENT/include/agent/event.h:1)。这是起点，但还不够。
+Agent 最难调的是“为什么模型这么做”。现在 event 有 request、LLM start/end、tool start/end、reply/error，见 [event.h](../include/agent/event.h#L1)。这是起点，但还不够。
 
 开发者经常需要看到：
 
@@ -141,7 +141,7 @@ Agent 最难调的是“为什么模型这么做”。现在 event 有 request�
 - API key、用户隐私、tool output 要有脱敏策略。
 
 **九、安全策略现在只是雏形**
-guard 层在 [agent_guard.c](/home/arongw/openvela/packages/cAGENT/src/tools/agent_guard.c:1)，有 disabled、confirm-not-implemented、input size、side-effect rate limit。方向对，但真实设备控制场景还不够。
+guard 层在 [agent_guard.c](../src/tools/agent_guard.c#L1)，有 disabled、confirm-not-implemented、input size、side-effect rate limit。方向对，但真实设备控制场景还不够。
 
 优化方向：
 

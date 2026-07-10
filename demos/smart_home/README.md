@@ -315,7 +315,7 @@ esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
 构建：
 
 ```bash
-cd /home/arongw/openvela
+cd <openvela-workspace>
 source build/envsetup.sh
 
 # 首次构建或从 ESP32-S3 切换到 Goldfish 时建议清干净
@@ -358,7 +358,7 @@ goldfish-armv8a-ap> smart_home
 构建和烧录：
 
 ```bash
-cd /home/arongw/openvela
+cd <openvela-workspace>
 source build/envsetup.sh
 
 # 日常重构建可只删 .config；跨架构切换时请 distclean

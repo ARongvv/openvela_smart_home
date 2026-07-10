@@ -239,7 +239,7 @@ openvela_smarthome/
 
 ```bash
 # 1. 在 openvela 工作区根目录拉取本仓库
-cd /home/arongw/openvela
+cd <openvela-workspace>
 git clone <your-openvela-smarthome-repo-url> openvela_smarthome
 source build/envsetup.sh
 

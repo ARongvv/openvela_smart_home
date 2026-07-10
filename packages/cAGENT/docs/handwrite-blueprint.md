@@ -243,7 +243,7 @@ void agent_destroy(agent_t *agent)
 
 ### 1.7 真实源码解析：agent_create 的 runtime 双层填充
 
-读 [src/core/agent_core.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_core.c) 的 `agent_create`，注意它的 runtime 处理顺序，这是 cAGENT 跨平台的关键：
+读 [src/core/agent_core.c](../src/core/agent_core.c) 的 `agent_create`，注意它的 runtime 处理顺序，这是 cAGENT 跨平台的关键：
 
 ```c
 agent_t *agent_create(const agent_config_t *config)
@@ -274,7 +274,7 @@ agent_t *agent_create(const agent_config_t *config)
 
 ### 1.7.1 真实源码解析：agent_config_tiny 与 model 所有权
 
-读 [src/core/agent_core.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_core.c#L47) 的 `agent_config_tiny`，cAGENT 用预设配置照顾不同硬件档位：
+读 [src/core/agent_core.c](../src/core/agent_core.c#L47) 的 `agent_config_tiny`，cAGENT 用预设配置照顾不同硬件档位：
 
 ```c
 agent_config_t agent_config_tiny(void)
@@ -292,7 +292,7 @@ agent_config_t agent_config_tiny(void)
 
 **为什么提供两个预设**：`default` 适合有网络/算力充裕的设备（树莓派级），`tiny` 适合小 MCU（Cortex-M4 级）。手写时**不要让用户必须填满 config**，提供合理默认是 API 友好性的关键。
 
-读 [src/core/agent_core.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_core.c#L252) 的 `agent_set_model` 和 `agent_set_model_owned`，理解 cAGENT 的"model 所有权"双 API 设计：
+读 [src/core/agent_core.c](../src/core/agent_core.c#L252) 的 `agent_set_model` 和 `agent_set_model_owned`，理解 cAGENT 的"model 所有权"双 API 设计：
 
 ```c
 int agent_set_model(agent_t *agent, agent_model_t *model)
@@ -339,7 +339,7 @@ void agent_destroy(agent_t *agent)
 
 ### 1.9 对照反思（做完后回答）
 
-读 [src/core/agent_internal.h](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_internal.h) 和 [src/core/agent_core.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_core.c)：
+读 [src/core/agent_internal.h](../src/core/agent_internal.h) 和 [src/core/agent_core.c](../src/core/agent_core.c)：
 
 1. 我的 `struct agent` 字段和真实版差哪些？为什么差？
 2. 我的三级宏映射写对了吗？有没有漏掉哪个上限？
@@ -497,7 +497,7 @@ int agent_loop_run(agent_t *agent, const agent_request_t *request,
 
 ### 2.5 真实源码解析：agent_loop_run 的骨架结构
 
-读 [src/core/agent_loop.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_loop.c#L191) 的 `agent_loop_run` 主体。今天只关注**骨架结构**，不看
+读 [src/core/agent_loop.c](../src/core/agent_loop.c#L191) 的 `agent_loop_run` 主体。今天只关注**骨架结构**，不看
 budget_retry 和 tool_call 分支（那是 Day 3/4 的事）。
 
 **真实版的骨架顺序**（你今天要照抄这个顺序）：
@@ -546,7 +546,7 @@ int agent_loop_run(agent_t *agent, const agent_request_t *request,
 
 ### 2.5.1 真实源码解析：agent_run 是 agent_loop_run 的"外壳"
 
-读 [src/core/agent_core.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_core.c#L123) 的 `agent_run`，理解 cAGENT 的"shell / core 分层"。今天只看外壳，不看 loop 内部：
+读 [src/core/agent_core.c](../src/core/agent_core.c#L123) 的 `agent_run`，理解 cAGENT 的"shell / core 分层"。今天只看外壳，不看 loop 内部：
 
 ```c
 int agent_run(agent_t *agent, const agent_request_t *request,
@@ -645,7 +645,7 @@ int main(void)
 
 ### 2.8 对照反思
 
-读 [src/core/agent_loop.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_loop.c#L191) 的 `agent_loop_run`：
+读 [src/core/agent_loop.c](../src/core/agent_loop.c#L191) 的 `agent_loop_run`：
 
 1. 我的 4 个 stub 签名和真实实现一致吗？哪个写错了？
 2. 我的 loop 骨架顺序和真实版差几步？arena_begin 放对位置了吗？
@@ -684,7 +684,7 @@ cAGENT 的内存策略分三层：
 | Agent 生命周期 | `struct agent` 本身、mutex       | `agent_create` malloc，`destroy` free    |
 | Request 作用域 | context/tools/messages buffer   | **Arena**：一次 `agent_run` 一个 arena   |
 
-**Arena 是核心**，参考真实实现 [src/core/agent_loop.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_loop.c#L106)：
+**Arena 是核心**，参考真实实现 [src/core/agent_loop.c](../src/core/agent_loop.c#L106)：
 
 ```c
 typedef struct {
@@ -801,7 +801,7 @@ int agent_loop_run(agent_t *agent, const agent_request_t *request,
 
 ### 3.6 真实源码解析：arena + loop_buffers 协作
 
-读 [src/core/agent_loop.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_loop.c#L160) 的 `allocate_loop_buffers`，看 arena 怎么和 loop 协作：
+读 [src/core/agent_loop.c](../src/core/agent_loop.c#L160) 的 `allocate_loop_buffers`，看 arena 怎么和 loop 协作：
 
 ```c
 static int allocate_loop_buffers(agent_t *agent,
@@ -830,7 +830,7 @@ static int allocate_loop_buffers(agent_t *agent,
 
 ### 3.7 真实源码解析：session turn 边界判断
 
-读 [src/memory/session_mgr.c](file:///home/arongw/openvela/packages/cAGENT/src/memory/session_mgr.c#L70) 的 `entry_is_assistant_final` 和
+读 [src/memory/session_mgr.c](../src/memory/session_mgr.c#L70) 的 `entry_is_assistant_final` 和
 `session_has_unfinished_turn`，这是 turn 淘汰的灵魂：
 
 ```c
@@ -863,7 +863,7 @@ turn ends:   assistant(final) message   ← role=ASSISTANT 且 tool_call_count=0
 
 ### 3.8 真实源码解析：budget_retry 循环（提前剧透）
 
-读 [src/core/agent_loop.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_loop.c#L296) 的 budget_retry 循环，这是 cAGENT 区别于玩具 Agent
+读 [src/core/agent_loop.c](../src/core/agent_loop.c#L296) 的 budget_retry 循环，这是 cAGENT 区别于玩具 Agent
 的关键设计：
 
 ```c
@@ -902,7 +902,7 @@ for (budget_retry = 0u; budget_retry <= CAGENT_MAX_SESSION_MESSAGES; budget_retr
 
 ### 3.8.1 真实源码解析：session 消息的 JSON 序列化
 
-读 [src/memory/session_mgr.c](file:///home/arongw/openvela/packages/cAGENT/src/memory/session_mgr.c#L290) 的 `append_json_string`，这是 cAGENT 不依赖 cJSON / jansson 的关键——手写极简 JSON 转义：
+读 [src/memory/session_mgr.c](../src/memory/session_mgr.c#L290) 的 `append_json_string`，这是 cAGENT 不依赖 cJSON / jansson 的关键——手写极简 JSON 转义：
 
 ```c
 static int append_json_string(char *buffer, size_t buffer_size,
@@ -945,7 +945,7 @@ static int append_json_string(char *buffer, size_t buffer_size,
 2. session 消息只用到 JSON 字符串转义一个特性，引整个库是 over-engineering
 3. 手写版可控制在 100 行内，零依赖，编译期确定行为
 
-读 [src/memory/session_mgr.c](file:///home/arongw/openvela/packages/cAGENT/src/memory/session_mgr.c#L370) 的 `append_assistant_tool_calls_message`，看 cAGENT 如何把 entry 数组序列化成 OpenAI 格式：
+读 [src/memory/session_mgr.c](../src/memory/session_mgr.c#L370) 的 `append_assistant_tool_calls_message`，看 cAGENT 如何把 entry 数组序列化成 OpenAI 格式：
 
 ```c
 err = append_raw(buffer, buffer_size, used,
@@ -974,7 +974,7 @@ return append_raw(buffer, buffer_size, used, "]}");
 
 ### 3.10 对照反思
 
-读 [src/core/agent_loop.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_loop.c#L106) 的 arena 部分和 [src/memory/session_mgr.c](file:///home/arongw/openvela/packages/cAGENT/src/memory/session_mgr.c)：
+读 [src/core/agent_loop.c](../src/core/agent_loop.c#L106) 的 arena 部分和 [src/memory/session_mgr.c](../src/memory/session_mgr.c)：
 
 1. 我的 arena 对齐处理对了吗？真实版用 `align_up_size` 做了什么？
 2. 我的 turn 淘汰逻辑和真实版一致吗？真实版怎么找"完整 turn"边界？
@@ -1036,7 +1036,7 @@ O(n) 线性查找完全够用，换来零动态分配和编译期可预测。
 **应用场景**：tool/skill/context_provider 都需要"注册→查找→启停"语义，
 且数量有上限。
 
-**cAGENT 真实位置**：[src/tools/tool_registry.c](file:///home/arongw/openvela/packages/cAGENT/src/tools/tool_registry.c)
+**cAGENT 真实位置**：[src/tools/tool_registry.c](../src/tools/tool_registry.c)
 
 **完整代码示例**（tool registry，参考真实实现）：
 
@@ -1123,7 +1123,7 @@ int agent_unregister_tool(agent_t *agent, const char *name)
 
 ### 4.5 真实源码解析：dirty 标记 + schema 缓存
 
-读 [src/tools/tool_registry.c](file:///home/arongw/openvela/packages/cAGENT/src/tools/tool_registry.c#L70) 的 `agent_tool_schema_mark_dirty` 和
+读 [src/tools/tool_registry.c](../src/tools/tool_registry.c#L70) 的 `agent_tool_schema_mark_dirty` 和
 `agent_tool_schema_build`，看缓存怎么工作：
 
 ```c
@@ -1154,7 +1154,7 @@ int agent_tool_schema_build(agent_t *agent, char *buf, size_t size, size_t *writ
 
 ### 4.6 Mock Model 升级：吐 tool_calls
 
-读 [src/llm/model_mock.c](file:///home/arongw/openvela/packages/cAGENT/src/llm/model_mock.c#L44) 的 `select_step` 和 `mock_complete`，看 mock 怎么按
+读 [src/llm/model_mock.c](../src/llm/model_mock.c#L44) 的 `select_step` 和 `mock_complete`，看 mock 怎么按
 脚本吐 tool_calls：
 
 ```c
@@ -1207,7 +1207,7 @@ static int mock_complete(void *provider, /* ... */, agent_model_response_t *resp
 
 ### 4.7 真实源码解析：loop 的 tool_call 分支
 
-读 [src/core/agent_loop.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_loop.c#L377) 的 tool_call 分支，今天必须照抄这个结构：
+读 [src/core/agent_loop.c](../src/core/agent_loop.c#L377) 的 tool_call 分支，今天必须照抄这个结构：
 
 ```c
 if (model_response.tool_call_count > 0u) {
@@ -1295,7 +1295,7 @@ int agent_tool_execute(agent_t *agent, const agent_tool_call_t *call,
 
 ### 4.8.1 真实源码解析：tool_schema 的 dirty cache 模式
 
-读 [src/tools/tool_schema.c](file:///home/arongw/openvela/packages/cAGENT/src/tools/tool_schema.c#L434) 的 `agent_tool_schema_build`，这是 Day 4 提到 `tool_schema_dirty` 字段的完整实现：
+读 [src/tools/tool_schema.c](../src/tools/tool_schema.c#L434) 的 `agent_tool_schema_build`，这是 Day 4 提到 `tool_schema_dirty` 字段的完整实现：
 
 ```c
 int agent_tool_schema_build(agent_t *agent, char *buffer,
@@ -1398,7 +1398,7 @@ int main(void)
 
 ### 4.11 对照反思
 
-读 [src/tools/tool_registry.c](file:///home/arongw/openvela/packages/cAGENT/src/tools/tool_registry.c) 和 [src/llm/model_mock.c](file:///home/arongw/openvela/packages/cAGENT/src/llm/model_mock.c)：
+读 [src/tools/tool_registry.c](../src/tools/tool_registry.c) 和 [src/llm/model_mock.c](../src/llm/model_mock.c)：
 
 1. 我有没有手贱去写链表？为什么 cAGENT 不用？
 2. 我的 `unregister` 用了 `memmove` 吗？还是用了"标记删除"？真实版怎么做的？
@@ -1526,7 +1526,7 @@ if (len > buffer_size) {
 
 **应用场景**：把 OpenAI 协议适配到 cAGENT 的 `agent_model_ops_t` 接口。
 
-**cAGENT 真实位置**：[src/llm/model_openai.c](file:///home/arongw/openvela/packages/cAGENT/src/llm/model_openai.c)
+**cAGENT 真实位置**：[src/llm/model_openai.c](../src/llm/model_openai.c)
 
 **完整代码框架**：
 
@@ -1593,7 +1593,7 @@ agent_model_t *agent_model_openai_create(const char *host,
 
 ### 5.6 真实源码解析：mock 与 openai 共享同一 ops 接口
 
-读 [src/llm/model_mock.c](file:///home/arongw/openvela/packages/cAGENT/src/llm/model_mock.c#L120) 末尾的 `MOCK_OPS` 和 openai 的 `OPENAI_OPS`，
+读 [src/llm/model_mock.c](../src/llm/model_mock.c#L120) 末尾的 `MOCK_OPS` 和 openai 的 `OPENAI_OPS`，
 对比两者如何挂在同一个 vtable 上：
 
 ```c
@@ -1623,7 +1623,7 @@ static const agent_model_ops_t OPENAI_OPS = {
 
 ### 5.6.1 真实源码解析：build_request_json 的四分支组合
 
-读 [src/llm/model_openai.c](file:///home/arongw/openvela/packages/cAGENT/src/llm/model_openai.c#L182) 的 `build_request_json`，cAGENT 根据"有没有 messages_json"和"有没有 tools_json"组合出 4 种 JSON 模板：
+读 [src/llm/model_openai.c](../src/llm/model_openai.c#L182) 的 `build_request_json`，cAGENT 根据"有没有 messages_json"和"有没有 tools_json"组合出 4 种 JSON 模板：
 
 ```c
 if (tools_json && tools_json[0] != '\0' && strcmp(tools_json, "[]") != 0) {
@@ -1663,7 +1663,7 @@ if (tools_json && tools_json[0] != '\0' && strcmp(tools_json, "[]") != 0) {
 
 ### 5.6.2 真实源码解析：extract_tool_calls 的就地解析
 
-读 [src/llm/model_openai.c](file:///home/arongw/openvela/packages/cAGENT/src/llm/model_openai.c#L359) 的 `extract_tool_calls`，cAGENT 不拷贝 JSON 子串，而是**就地修改 response buffer**插入 `\0` 分隔：
+读 [src/llm/model_openai.c](../src/llm/model_openai.c#L359) 的 `extract_tool_calls`，cAGENT 不拷贝 JSON 子串，而是**就地修改 response buffer**插入 `\0` 分隔：
 
 ```c
 static int extract_tool_calls(openai_compat_provider_t *provider,
@@ -1755,7 +1755,7 @@ handler 失败：{"error":"handler_failed","detail":"..."}
 
 ### 5.9 对照反思
 
-读 [src/llm/model_openai.c](file:///home/arongw/openvela/packages/cAGENT/src/llm/model_openai.c) 和 [src/llm/llm_parse.c](file:///home/arongw/openvela/packages/cAGENT/src/llm/llm_parse.c)：
+读 [src/llm/model_openai.c](../src/llm/model_openai.c) 和 [src/llm/llm_parse.c](../src/llm/llm_parse.c)：
 
 1. 我的 OpenAI request JSON 构建和真实版差异？
 2. 我的 tool result JSON 契约和真实版一致吗？
@@ -1851,7 +1851,7 @@ HTTP 返回后在下一个检查点生效。这是 cAGENT 的明确取舍。
 
 ### 6.5 真实源码解析：5 道检查点的真实位置
 
-读 [src/core/agent_loop.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_loop.c)，对照检查点的真实位置：
+读 [src/core/agent_loop.c](../src/core/agent_loop.c)，对照检查点的真实位置：
 
 ```c
 /* 检查点 1：max_steps —— for 循环条件 */
@@ -1912,7 +1912,7 @@ for (iter = 0u; iter < agent->limits.max_steps; iter++) {
 
 ### 6.6 真实源码解析：budget_retry 完整循环
 
-读 [src/core/agent_loop.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_loop.c#L241) 的 budget_retry 完整实现。这是 Day 3 留的 TODO，今天必须填上：
+读 [src/core/agent_loop.c](../src/core/agent_loop.c#L241) 的 budget_retry 完整实现。这是 Day 3 留的 TODO，今天必须填上：
 
 ```c
 for (budget_retry = 0u;
@@ -1969,7 +1969,7 @@ for (budget_retry = 0u;
 
 很多读者会问："检查点 3 写了 `model_request.timeout_ms = per_model_timeout_ms`，但 model 真的会用吗？" 答案在两处实现里。
 
-读 [src/llm/model_openai.c](file:///home/arongw/openvela/packages/cAGENT/src/llm/model_openai.c#L420) 的 `openai_complete`，看 timeout 如何穿透到 HTTP 层：
+读 [src/llm/model_openai.c](../src/llm/model_openai.c#L420) 的 `openai_complete`，看 timeout 如何穿透到 HTTP 层：
 
 ```c
 static int openai_complete(void *provider, agent_runtime_t *rt,
@@ -1998,7 +1998,7 @@ static int openai_complete(void *provider, agent_runtime_t *rt,
 
 注意：**HTTP 超时是 cooperative cancel 的关键配合**。如果 model provider 的 HTTP 不支持 timeout（比如用了不支持 select 的 RTOS socket），cancel 只能等 HTTP 自然返回，loop 里的 deadline 检查就形同虚设。所以 cAGENT 在 `agent_runtime_openvela_fill` 里会强制让 `http_post` 用 mbedTLS 的 `mbedtls_ssl_read` 带 timeout。
 
-读 [src/tools/tool_guard.c](file:///home/arongw/openvela/packages/cAGENT/src/tools/tool_guard.c#L182) 的 `agent_tool_execute`，看检查点 4 的真实实现——**post-execution 检查**，不是 preemptive：
+读 [src/tools/tool_guard.c](../src/tools/tool_guard.c#L182) 的 `agent_tool_execute`，看检查点 4 的真实实现——**post-execution 检查**，不是 preemptive：
 
 ```c
 int agent_tool_execute(agent_t *agent, const agent_tool_call_t *call,
@@ -2039,7 +2039,7 @@ cAGENT 防止"静默截断 system prompt"有三道防线，今天必须全部就
 
 **第一道：context_builder 的 `append_bytes` 返回 `CONTEXT_OVERFLOW`**
 
-读 [src/core/context_builder.c](file:///home/arongw/openvela/packages/cAGENT/src/core/context_builder.c#L20)：
+读 [src/core/context_builder.c](../src/core/context_builder.c#L20)：
 
 ```c
 static int append_bytes(char *buffer, size_t buffer_size, size_t *used,
@@ -2062,7 +2062,7 @@ static int append_bytes(char *buffer, size_t buffer_size, size_t *used,
 
 **第二道：context_builder 对 critical provider 传播错误，对非 critical provider 静默跳过**
 
-读 [src/core/context_builder.c](file:///home/arongw/openvela/packages/cAGENT/src/core/context_builder.c#L171) 的 `append_one_provider`：
+读 [src/core/context_builder.c](../src/core/context_builder.c#L171) 的 `append_one_provider`：
 
 ```c
 ret = provider->build(buffer + *used, buffer_size - *used, &written, ...);
@@ -2081,7 +2081,7 @@ if (ret != AGENT_OK) {
 
 ### 6.8 真实源码解析：tool_call 分支的 cancel 检查点
 
-读 [src/core/agent_loop.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_loop.c#L316) 的 tool_call 执行循环，这是检查点 5 最密集的位置：
+读 [src/core/agent_loop.c](../src/core/agent_loop.c#L316) 的 tool_call 执行循环，这是检查点 5 最密集的位置：
 
 ```c
 for (i = 0u; i < model_response.tool_call_count; i++) {
@@ -2129,7 +2129,7 @@ for (i = 0u; i < model_response.tool_call_count; i++) {
 
 ### 6.9 真实源码解析：错误路径的 drop_unfinished_tail
 
-读 [src/core/agent_loop.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_loop.c#L426) 的收尾逻辑，这是 Day 3 提到但今天才完整理解的设计：
+读 [src/core/agent_loop.c](../src/core/agent_loop.c#L426) 的收尾逻辑，这是 Day 3 提到但今天才完整理解的设计：
 
 ```c
 if (ret == AGENT_OK) {
@@ -2143,7 +2143,7 @@ arena_end(agent);
 return ret ? ret : AGENT_ERROR_LIMIT;
 ```
 
-读 [src/memory/session_mgr.c](file:///home/arongw/openvela/packages/cAGENT/src/memory/session_mgr.c#L837) 的 `drop_unfinished_tail`：
+读 [src/memory/session_mgr.c](../src/memory/session_mgr.c#L837) 的 `drop_unfinished_tail`：
 
 ```c
 int agent_session_drop_unfinished_tail(agent_t *agent, agent_session_t *session)
@@ -2198,7 +2198,7 @@ int agent_session_drop_unfinished_tail(agent_t *agent, agent_session_t *session)
 
 ### 6.11 对照反思
 
-读 [src/core/agent_loop.c](file:///home/arongw/openvela/packages/cAGENT/src/core/agent_loop.c) 的 `agent_loop_run` 完整版：
+读 [src/core/agent_loop.c](../src/core/agent_loop.c) 的 `agent_loop_run` 完整版：
 
 1. 我的 5 道检查点哪几道漏了？为什么漏？
 2. 我的 budget_retry 是"三处都淘汰"还是"只在 model.complete 失败时淘汰"？真实版为什么三处都要？
@@ -2289,7 +2289,7 @@ static void test_full_react_loop(void)
 2. **mock tool 不依赖外部资源**：echo / counter / static_response 三个就够覆盖 90% 场景
 3. **断言 stats 字段**：`iterations`、`model_calls`、`completed_runs` 是验证 loop 行为的硬指标
 
-读 [src/llm/model_mock.c](file:///home/arongw/openvela/packages/cAGENT/src/llm/model_mock.c#L26) 的 `default_steps`，这是真实仓库提供的"开箱即用 ReAct 脚本"，今天照抄：
+读 [src/llm/model_mock.c](../src/llm/model_mock.c#L26) 的 `default_steps`，这是真实仓库提供的"开箱即用 ReAct 脚本"，今天照抄：
 
 ```c
 static const agent_model_mock_step_t default_steps[] = {
@@ -2305,7 +2305,7 @@ static const agent_model_mock_step_t default_steps[] = {
 
 cAGENT 的 runtime 抽象是"应用层注入 > 平台层填充 > libc fallback"三级链。**今天必须实现完整的 fallback 链**。
 
-读 [src/runtime/runtime.c](file:///home/arongw/openvela/packages/cAGENT/src/runtime/runtime.c#L87) 的 `agent_runtime_fill_defaults`：
+读 [src/runtime/runtime.c](../src/runtime/runtime.c#L87) 的 `agent_runtime_fill_defaults`：
 
 ```c
 void agent_runtime_fill_defaults(agent_runtime_t *runtime)
@@ -2326,7 +2326,7 @@ void agent_runtime_fill_defaults(agent_runtime_t *runtime)
 2. **`default_http_post` 返回 `AGENT_ERROR_NOTSUP`**：libc 没有标准 HTTP，必须应用层或平台层注入
 3. **`default_now_ms` 精度只到秒**：`time(NULL) * 1000`，生产环境必须由平台层覆盖
 
-读 [src/runtime/runtime.c](file:///home/arongw/openvela/packages/cAGENT/src/runtime/runtime.c#L129) 的封装函数，这是"NULL 安全"的最后一道防线：
+读 [src/runtime/runtime.c](../src/runtime/runtime.c#L129) 的封装函数，这是"NULL 安全"的最后一道防线：
 
 ```c
 void *agent_runtime_malloc(agent_runtime_t *runtime, size_t size)
@@ -2372,10 +2372,10 @@ int agent_runtime_mutex_lock(agent_runtime_t *runtime, void *mutex, uint32_t tim
 
 **cAGENT 真实位置**：
 
-- [src/runtime/runtime.c](file:///home/arongw/openvela/packages/cAGENT/src/runtime/runtime.c)：posix fallback + 封装函数
-- [src/runtime/runtime_openvela.c](file:///home/arongw/openvela/packages/cAGENT/src/runtime/runtime_openvela.c)：openvela/NuttX 适配
-- [src/runtime/runtime_espidf.c](file:///home/arongw/openvela/packages/cAGENT/src/runtime/runtime_espidf.c)：ESP-IDF 适配
-- [src/runtime/runtime_stm32.c](file:///home/arongw/openvela/packages/cAGENT/src/runtime/runtime_stm32.c)：STM32 HAL 适配
+- [src/runtime/runtime.c](../src/runtime/runtime.c)：posix fallback + 封装函数
+- [src/runtime/runtime_openvela.c](../src/runtime/runtime_openvela.c)：openvela/NuttX 适配
+- [src/runtime/runtime_espidf.c](../src/runtime/runtime_espidf.c)：ESP-IDF 适配
+- [src/runtime/runtime_stm32.c](../src/runtime/runtime_stm32.c)：STM32 HAL 适配
 
 **平台适配层的统一结构**（每个 `runtime_xxx.c` 都长这样）：
 
@@ -2422,7 +2422,7 @@ void agent_runtime_openvela_fill(agent_runtime_t *runtime)
 
 ### 7.6 真实源码解析：openvela TLS 适配的关键取舍
 
-读 [src/runtime/runtime_openvela.c](file:///home/arongw/openvela/packages/cAGENT/src/runtime/runtime_openvela.c#L130) 的 `ov_tls_connect`，今天选读，理解 cAGENT 在嵌入式 TLS 上的关键取舍：
+读 [src/runtime/runtime_openvela.c](../src/runtime/runtime_openvela.c#L130) 的 `ov_tls_connect`，今天选读，理解 cAGENT 在嵌入式 TLS 上的关键取舍：
 
 ```c
 /* 非阻塞 connect + select 超时 */
@@ -2547,7 +2547,7 @@ void test_cancel_between_tools(void) {
 
 ### 7.10 对照反思
 
-读 [src/runtime/runtime.c](file:///home/arongw/openvela/packages/cAGENT/src/runtime/runtime.c) 和 [src/runtime/runtime_openvela.c](file:///home/arongw/openvela/packages/cAGENT/src/runtime/runtime_openvela.c)：
+读 [src/runtime/runtime.c](../src/runtime/runtime.c) 和 [src/runtime/runtime_openvela.c](../src/runtime/runtime_openvela.c)：
 
 1. 我的 fallback 链优先级和真实版一致吗？（应用层 > 平台层 > libc）
 2. 我的 NULL 安全返回值和真实版一致吗？特别是 `now_ms` 返回 0u 而非当前时间
