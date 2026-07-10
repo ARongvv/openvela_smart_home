@@ -15,7 +15,19 @@ SmartHome AI Agent 是一款运行在 openvela（NuttX RTOS 实时操作系统�
 - **双模 UI**：Console 命令行 + LVGL 图形界面（设备面板 / AI 对话 / 设置三页面）
 - **多模型热切换**：运行时切换 DeepSeek、Kimi、通义千问、OpenAI 后端，无需重编译
 - **跨平台**：QEMU 模拟器 + ESP32-S3-BOX-3 真机，一次开发多端部署
-- **ESP32-S3-BOX-3 适配**：提供 ESP32-S3-BOX-3（ 与ESP32-S3-BOX有所不同） 板级配置、触摸屏/LCD/LittleFS 资源部署和真机运行流程
+- **ESP32-S3-BOX-3 适配**：提供 ESP32-S3-BOX-3（与 ESP32-S3-BOX 不同）板级配置、触摸屏/LCD/LittleFS 资源部署和真机运行流程
+
+**初赛要求：**
+
+| 初赛要求 | 本项目对应实现 | 位置 |
+|----------|----------------|------|
+| 至少 2 个智能家居自定义工具 | 已注册 9 个 LLM 工具，覆盖灯光、空调、状态查询、天气、场景、定时器和 Skill 读取 | `demos/smart_home/src/tools/` |
+| 自然语言控制闭环 | cAGENT ReAct 循环完成“用户意图 → 工具调用 → 工具结果 → 自然语言反馈” | `demos/smart_home/src/agent/` |
+| 系统可运行、功能完整 | 支持 QEMU goldfish-arm64 和 ESP32-S3-BOX-3 真机运行，提供 Console/LVGL 双交互入口 | `board/`、`demos/smart_home/src/ui/` |
+| 可复现运行说明 | README 提供环境准备、软链接、LLM/API Key、QEMU 和 BOX-3 构建运行步骤 | `README.md`、`demos/smart_home/docs/` |
+| 基本异常处理 | 覆盖网络、API 超时、工具失败、设备未找到、API Key 无效和内存不足等场景 | “5.4 异常处理” |
+| 开源合规 | 提供 LICENSE、NOTICE 和 THIRD-PARTY-NOTICES，说明自研代码与第三方软件/资源许可 | `LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES` |
+| 运行演示 | 提供演示 GIF、演示视频和 AI Coding 日志目录 | `logs/` |
 
 ### 关于 cAGENT
 
