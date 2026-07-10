@@ -11,7 +11,7 @@
 `openvela_smarthome` 作为独立仓库提交。拉取到 openvela 工作区根目录后，需要通过软链接接入 openvela 的标准应用、包和板级配置路径：
 
 ```bash
-cd <openvela-workspace>
+cd openvela
 git clone <your-openvela-smarthome-repo-url> openvela_smarthome
 source build/envsetup.sh
 
@@ -201,7 +201,7 @@ CONFIG_INIT_STACKSIZE=32768
 ### 4.3 构建与烧录
 
 ```bash
-cd <openvela-workspace>
+cd openvela
 source build/envsetup.sh
 
 # 构建
@@ -281,7 +281,7 @@ CONFIG_SMART_HOME_DEMO_DATA_ROOT="/data"
 ### 5.3 构建与运行
 
 ```bash
-cd <openvela-workspace>
+cd openvela
 source build/envsetup.sh
 
 ## 或者
@@ -344,7 +344,7 @@ undefined reference to `smart_home_main'
 **切换平台的标准流程**：
 
 ```bash
-cd <openvela-workspace>/nuttx
+cd openvela/nuttx
 make clean                     # 清除所有 .o 文件
 rm -f .config                  # 删除旧配置
 rm -f include/arch             # 删除架构符号链接

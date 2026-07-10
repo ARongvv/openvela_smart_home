@@ -43,7 +43,10 @@ cAGENT 当前已经实现的核心功能包括：
 - event callback，用于把 Agent 思考、工具调用、模型响应等过程反馈给 Console/LVGL UI
 - openvela/NuttX runtime 适配，包括日志、时间、锁、内存分配和可选 mbedTLS HTTPS 请求
 
+
 这样的拆分让 smart_home 可以把 Agent 能力作为独立基础设施复用：后续如果替换为其他嵌入式业务场景，只需要更换工具、Skill、context provider 和 UI，不需要重写模型调用和 ReAct 编排逻辑。
+
+- **目前demo并没有实现对设备信息、模型配置等的持续化存储，希望在后续的比赛中进行优化。**
 
 ---
 
@@ -54,19 +57,19 @@ cAGENT 当前已经实现的核心功能包括：
 本仓库作为独立提交仓库使用，建议放在 openvela 工作区根目录下：
 
 ```bash
-cd <openvela-workspace>
+cd openvela
 git clone https://gitlink.org.cn/arongw/openvela_smarthome.git openvela_smarthome
 source build/envsetup.sh
 ```
 
-其中 `<openvela-workspace>` 表示本机 openvela 源码根目录，例如 `~/openvela`。
+其中 `openvela` 表示本机 openvela 源码根目录，例如 `~/openvela`。
 请保持克隆后的目录名为 `openvela_smarthome`，后续软链接命令会按这个目录名引用
 应用、cAGENT 和板级配置文件。
 
 拉取后将本仓库软链接到 openvela 标准构建位置：
 
 ```bash
-cd <openvela-workspace>
+cd openvela
 
 # 应用和 cAGENT
 mkdir -p packages/demos
@@ -108,6 +111,28 @@ readlink -f vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/def
 
 构建命令需要在 openvela 工作区根目录执行。完成上述软链接后，可直接按下方命令构建；更完整的双平台说明见 `demos/smart_home/docs/dual-platform-guide.md`。
 
+#### 编译前：关闭无关模块
+
+Goldfish 模拟器的 defconfig 默认开启了 `CONFIG_FEATURE_FRAMEWORK` 和 `CONFIG_QUICKAPP`，
+这两个模块依赖 quickapp 头文件和 `CONFIG_HAP_APP_PATH` 宏，而 smart_home 不使用它们，会导致编译报错：
+
+```
+fetch_impl.cpp:33:10: fatal error: quickapp_inspector.h: No such file or directory
+audio_impl.c:816:17: error: 'CONFIG_HAP_APP_PATH' undeclared
+```
+
+仓库中的 defconfig 已将其改为注释状态。如果你基于这个 defconfig 重新 `savedefconfig`，
+请注意不要重新启用这两个选项。手动修改方式如下：
+
+```bash
+# 打开 board/goldfish-arm64/configs/smart_home/defconfig，将：
+#   CONFIG_FEATURE_FRAMEWORK=y
+#   CONFIG_QUICKAPP=y
+# 改为：
+#   # CONFIG_FEATURE_FRAMEWORK is not set
+#   # CONFIG_QUICKAPP is not set
+```
+
 ### 2.2 运行前配置
 
 #### API Key 配置
@@ -118,7 +143,7 @@ readlink -f vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/def
 #define SMART_HOME_DEMO_API_KEY  "sk-your-api-key-here"
 ```
 
-或在 LVGL UI 的 Settings 页面运行时修改（支持 DeepSeek/Kimi/通义千问/OpenAI/自定义）。首次联网调用模型前必须完成 API key 配置，不要把真实 key 提交到 Git。
+或在 LVGL UI 的 Settings 页面运行时修改，支持 DeepSeek/Kimi/通义千问/OpenAI/自定义（注意目前仅测试了DeepSeek v4 flash）。首次联网调用模型前必须完成 API key 配置，不要把真实 key 提交到 Git。
 
 #### WiFi 配置
 
@@ -139,7 +164,7 @@ CONFIG_SMART_HOME_WIFI_PASSWORD="你的WiFi密码"
 
 ```bash
 # 编译 goldfish-arm64 版本（Console UI）
-cd <openvela-workspace>
+cd openvela
 source build/envsetup.sh
 ./build.sh vendor/openvela/boards/vela/configs/goldfish-smart_home/ -j8
 
@@ -169,7 +194,7 @@ nsh> smart_home                     # LVGL UI 或 Console 交互模式
 #### 编译和烧录
 ```bash
 # 编译 BOX-3 版本（LVGL UI）
-cd <openvela-workspace>
+cd openvela
 source build/envsetup.sh
 rm -f nuttx/.config
 ./build.sh vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/ -j8

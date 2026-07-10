@@ -212,7 +212,7 @@ openvela TLS runtime；上面的显式列表用于检查最终 `.config`，避�
 打开自定义内核配置时使用 Make 路径，不加 `--cmake`：
 
 ```bash
-cd <openvela-workspace>
+cd openvela
 source build/envsetup.sh
 
 ./build.sh \
@@ -261,10 +261,10 @@ HAL 目录由构建系统自动下载，`distclean` 会删除它。补丁必须�
 `--cmake`：
 
 ```bash
-cd <openvela-workspace>
+cd openvela
 source build/envsetup.sh
 
-cd nuttx && make distclean && cd <openvela-workspace>
+cd nuttx && make distclean && cd openvela
 
 ./build.sh \
   vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/ \
@@ -282,13 +282,13 @@ ESP32-S3 同时启用 Wi-Fi 和 cAGENT TLS 时，需要对 ESP HAL 的 mbedTLS �
 
 ```bash
 # 终端 1：启动构建
-cd <openvela-workspace>
+cd openvela
 ./build.sh \
   vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/ \
   -j$(nproc)
 
 # 终端 2：并行运行补丁脚本
-cd <openvela-workspace>
+cd openvela
 bash openvela_smarthome/scripts/fix_box3_mbedtls_header_priority.sh
 bash openvela_smarthome/scripts/fix_box3_mbedtls_disable_ccm.sh &
 bash openvela_smarthome/scripts/fix_box3_spinlock_initializer.sh &
@@ -324,7 +324,7 @@ ls -l /dev/ttyACM*              # 确认串口存在
 烧录固件到 `0x0`：
 
 ```bash
-cd <openvela-workspace>
+cd openvela
 
 # 方式 1：通过 NuttX Make
 make -C nuttx flash \
@@ -343,7 +343,7 @@ esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
 固件烧录完成后，生成并烧录 LittleFS 资源镜像到 `0xe00000`：
 
 ```bash
-cd <openvela-workspace>
+cd openvela
 
 # 生成 LittleFS 镜像（仅 Markdown skills）
 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
@@ -604,7 +604,7 @@ mount point = /data
 生成只包含 Markdown Skills 的 1MB LittleFS 镜像：
 
 ```bash
-cd <openvela-workspace>
+cd openvela
 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 ```
 
