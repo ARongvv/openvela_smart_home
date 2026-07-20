@@ -102,6 +102,8 @@ int agent_register_tool_simple(agent_t *agent,
 int agent_unregister_tool(agent_t *agent, const char *name);
 /** 启用/禁用工具。禁用后不参与 schema 生成和执行 */
 int agent_tool_set_enabled(agent_t *agent, const char *name, int enabled);
+/** 查询工具是否启用。enabled 输出 1=启用，0=禁用 */
+int agent_tool_is_enabled(const agent_t *agent, const char *name, int *enabled);
 
 #ifdef __cplusplus
 }

@@ -158,3 +158,20 @@ int agent_tool_set_enabled(agent_t *agent, const char *name, int enabled)
     agent_tool_schema_mark_dirty(agent);
     return AGENT_OK;
 }
+
+int agent_tool_is_enabled(const agent_t *agent, const char *name, int *enabled)
+{
+    const agent_tool_entry_t *entry;
+
+    if (!agent || !name || !enabled) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    entry = agent_tool_registry_find_const(agent, name);
+    if (!entry) {
+        return AGENT_ERROR_NOTFOUND;
+    }
+
+    *enabled = agent_tool_entry_is_enabled(entry) ? 1 : 0;
+    return AGENT_OK;
+}

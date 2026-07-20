@@ -1843,7 +1843,35 @@ agent_tool_set_enabled(agent, "ota_update", 1);
 
 ---
 
-### 13.5 内部查找函数
+### 13.5 `agent_tool_is_enabled`
+
+```c
+int agent_tool_is_enabled(const agent_t *agent, const char *name, int *enabled);
+```
+
+**功能**: 查询单个工具当前是否启用。`enabled` 输出 `1` 表示启用，`0` 表示禁用。
+
+**返回值**:
+
+| 返回值 | 说明 |
+|--------|------|
+| `AGENT_OK` | 查询成功 |
+| `AGENT_ERROR_INVALID` | 参数非法 |
+| `AGENT_ERROR_NOTFOUND` | 工具不存在 |
+
+**使用示例**:
+```c
+int enabled = 0;
+
+if (agent_tool_is_enabled(agent, "set_ac", &enabled) == AGENT_OK &&
+    enabled) {
+    /* set_ac 当前可用 */
+}
+```
+
+---
+
+### 13.6 内部查找函数
 
 | 函数 | 功能 |
 |------|------|
