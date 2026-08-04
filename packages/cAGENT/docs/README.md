@@ -16,6 +16,7 @@
 | [handwrite-blueprint.md](handwrite-blueprint.md) | 手写实现训练计划 | 想按 7 天路线复刻一个最小 cAGENT 时参考 |
 | [plan.md](plan.md) | 早期实现计划 | 查看从骨架到可运行库的阶段拆解，当前状态请以源码为准 |
 | [fix.md](fix.md) | 改进建议清单 | 梳理公共 API、session、配置、安全和调试能力的后续优化点 |
+| [capability-gap.md](capability-gap.md) | 能力盘点与缺口分析 | 核实内核已具备/缺失的能力，任务 B（多设备）/C（MCP）开发依据 |
 
 ## 当前实现概览
 
