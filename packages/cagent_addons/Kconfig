@@ -1,0 +1,89 @@
+menuconfig CAGENT_ADDONS
+    bool "cAGENT addons: node protocol and MCP bridge"
+    default n
+    help
+      Optional addon package for cAGENT: OpenClaw Node protocol
+      (multi-device collaboration, contest task B) and MCP gateway
+      bridge (contest task C).
+
+      Layering rule: the node protocol layer (CAGENT_ADDONS_NODE)
+      builds without CAGENT so cAGENT-less node-role devices (e.g.
+      demos/sensor_node) can use it; the gateway/glue and MCP modules
+      depend on CAGENT public API only.
+
+      See openvela_smarthome/docs/cagent-addons-design.md.
+
+if CAGENT_ADDONS
+
+menu "Modules"
+
+config CAGENT_ADDONS_NODE
+    bool "OpenClaw Node protocol layer (WebSocket + frames)"
+    default y
+    help
+      Platform-independent protocol layer: WebSocket framing and
+      OpenClaw Node frame codec. Does not depend on CAGENT.
+
+config CAGENT_ADDONS_NODE_CLIENT
+    bool "Node role (connect to a gateway, serve invokes)"
+    default n
+    depends on CAGENT_ADDONS_NODE
+    help
+      Node-role endpoint: connects to a gateway over WebSocket,
+      answers connect.challenge, serves node.invoke requests from a
+      local command table. No CAGENT dependency.
+
+config CAGENT_ADDONS_NODE_GATEWAY
+    bool "Gateway role (accept nodes, expose remote tools to cAGENT)"
+    default n
+    depends on CAGENT_ADDONS_NODE && CAGENT
+    help
+      Gateway role: accepts node connections, registers node tools
+      into a cAGENT agent as node_<id>_<command>, dispatches invokes.
+
+config CAGENT_ADDONS_MCP
+    bool "MCP gateway bridge client"
+    default n
+    depends on CAGENT
+    help
+      Thin HTTP RPC client toward a host-side MCP gateway
+      (scripts/mcp_gateway.py). Registers allowlisted external tools
+      into a cAGENT agent as mcp_<server>_<tool>.
+
+endmenu
+
+menu "Capacity limits"
+
+config CAGENT_ADDONS_MAX_NODES
+    int "Maximum connected nodes (gateway)"
+    default 4
+    depends on CAGENT_ADDONS_NODE_GATEWAY
+
+config CAGENT_ADDONS_MAX_NODE_COMMANDS
+    int "Maximum commands per node"
+    default 8
+    depends on CAGENT_ADDONS_NODE
+
+config CAGENT_ADDONS_RECV_BUF_SIZE
+    int "Single WebSocket frame receive buffer size"
+    default 4096
+    depends on CAGENT_ADDONS_NODE
+
+config CAGENT_ADDONS_MAX_PENDING
+    int "Maximum concurrent invokes (gateway)"
+    default 4
+    depends on CAGENT_ADDONS_NODE_GATEWAY
+
+config CAGENT_ADDONS_INVOKE_TIMEOUT_MS
+    int "Node invoke timeout in ms"
+    default 10000
+    depends on CAGENT_ADDONS_NODE_GATEWAY
+
+config CAGENT_ADDONS_MCP_RESPONSE_BUF_SIZE
+    int "MCP HTTP response buffer size"
+    default 4096
+    depends on CAGENT_ADDONS_MCP
+
+endmenu
+
+endif

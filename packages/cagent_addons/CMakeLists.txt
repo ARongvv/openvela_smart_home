@@ -1,0 +1,120 @@
+############################################################################
+# packages/cagent_addons/CMakeLists.txt
+#
+# cAGENT addon package: OpenClaw Node protocol and MCP bridge.
+# NuttX in-tree build + standalone host build (used by host-side tests).
+############################################################################
+
+if(DEFINED NUTTX_DIR AND NOT COMMAND nuttx_add_library)
+    return()
+endif()
+
+cmake_minimum_required(VERSION 3.13)
+
+if(COMMAND nuttx_add_library)
+    if(CONFIG_CAGENT_ADDONS)
+        set(CADDONS_SOURCES)
+
+        # Protocol layer: no CAGENT dependency
+        if(CONFIG_CAGENT_ADDONS_NODE)
+            list(APPEND CADDONS_SOURCES
+                src/node/ws_frame.c
+                src/node/node_proto.c
+            )
+            target_compile_definitions(nuttx INTERFACE
+                CAGENT_ADDONS_MAX_NODE_COMMANDS=${CONFIG_CAGENT_ADDONS_MAX_NODE_COMMANDS}
+                CAGENT_ADDONS_RECV_BUF_SIZE=${CONFIG_CAGENT_ADDONS_RECV_BUF_SIZE}
+            )
+        endif()
+
+        if(CONFIG_CAGENT_ADDONS_NODE_CLIENT)
+            list(APPEND CADDONS_SOURCES src/node/node_client.c)
+        endif()
+
+        # Glue layer: requires CAGENT
+        if(CONFIG_CAGENT_ADDONS_NODE_GATEWAY)
+            list(APPEND CADDONS_SOURCES
+                src/node/node_gateway.c
+                src/glue/remote_tool.c
+            )
+            target_compile_definitions(nuttx INTERFACE
+                CAGENT_ADDONS_MAX_NODES=${CONFIG_CAGENT_ADDONS_MAX_NODES}
+                CAGENT_ADDONS_MAX_PENDING=${CONFIG_CAGENT_ADDONS_MAX_PENDING}
+                CAGENT_ADDONS_INVOKE_TIMEOUT_MS=${CONFIG_CAGENT_ADDONS_INVOKE_TIMEOUT_MS}
+            )
+        endif()
+
+        if(CONFIG_CAGENT_ADDONS_MCP)
+            list(APPEND CADDONS_SOURCES src/mcp/mcp_bridge.c)
+            target_compile_definitions(nuttx INTERFACE
+                CAGENT_ADDONS_MCP_RESPONSE_BUF_SIZE=${CONFIG_CAGENT_ADDONS_MCP_RESPONSE_BUF_SIZE}
+            )
+        endif()
+
+        nuttx_add_library(cagent_addons STATIC)
+        target_sources(cagent_addons PRIVATE ${CADDONS_SOURCES})
+        target_include_directories(cagent_addons
+            PUBLIC
+                ${CMAKE_CURRENT_LIST_DIR}/include
+        )
+
+        set_property(
+            TARGET nuttx
+            APPEND
+            PROPERTY NUTTX_INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/include
+        )
+    endif()
+    return()
+endif()
+
+# ── Standalone host build (protocol layer + unit tests) ─────────────────
+
+project(cagent_addons VERSION 0.1.0 LANGUAGES C)
+
+option(CADDONS_NODE "Build the OpenClaw Node protocol layer" ON)
+option(CADDONS_NODE_CLIENT "Build the node-role client" ON)
+option(CADDONS_BUILD_TESTS "Build host-side unit tests" OFF)
+
+set(CADDONS_MAX_NODE_COMMANDS 8 CACHE STRING "Maximum commands per node")
+set(CADDONS_RECV_BUF_SIZE 4096 CACHE STRING "Single frame receive buffer size")
+
+set(CADDONS_SOURCES)
+
+if(CADDONS_NODE)
+    list(APPEND CADDONS_SOURCES
+        src/node/ws_frame.c
+        src/node/node_proto.c
+    )
+endif()
+
+if(CADDONS_NODE_CLIENT)
+    list(APPEND CADDONS_SOURCES src/node/node_client.c)
+endif()
+
+add_library(cagent_addons STATIC ${CADDONS_SOURCES})
+
+target_include_directories(cagent_addons
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:include>
+)
+
+target_compile_features(cagent_addons PUBLIC c_std_99)
+
+target_compile_definitions(cagent_addons
+    PUBLIC
+        CAGENT_ADDONS_MAX_NODE_COMMANDS=${CADDONS_MAX_NODE_COMMANDS}
+        CAGENT_ADDONS_RECV_BUF_SIZE=${CADDONS_RECV_BUF_SIZE}
+)
+
+set_target_properties(cagent_addons PROPERTIES
+    OUTPUT_NAME cagent_addons
+    C_STANDARD 99
+    C_STANDARD_REQUIRED ON
+    C_EXTENSIONS OFF
+)
+
+if(CADDONS_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
