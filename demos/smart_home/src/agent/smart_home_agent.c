@@ -17,6 +17,18 @@ static const char g_system_prompt[] =
 #define SMART_HOME_OPENAI_REQUEST_BUFFER_MIN  12288u
 #define SMART_HOME_OPENAI_RESPONSE_BUFFER_MIN 8192u
 
+static const smart_home_tool_access_item_t g_tool_access_items[] = {
+    {"get_home_status", "Home Status", SMART_HOME_TOOL_GROUP_QUERY, 1},
+    {"get_weather", "Weather", SMART_HOME_TOOL_GROUP_QUERY, 1},
+    {"list_timers", "Timers", SMART_HOME_TOOL_GROUP_QUERY, 1},
+    {"set_light", "Light Control", SMART_HOME_TOOL_GROUP_CONTROL, 1},
+    {"set_ac", "AC Control", SMART_HOME_TOOL_GROUP_CONTROL, 1},
+    {"run_scene", "Scene Control", SMART_HOME_TOOL_GROUP_CONTROL, 1},
+    {"set_timer", "Create Timer", SMART_HOME_TOOL_GROUP_CONTROL, 1},
+    {"cancel_timer", "Cancel Timer", SMART_HOME_TOOL_GROUP_CONTROL, 1},
+    {"read_skill", "Read Skill", SMART_HOME_TOOL_GROUP_SKILL, 1},
+};
+
 static uint32_t max_u32(uint32_t a, uint32_t b)
 {
     return a > b ? a : b;
@@ -297,4 +309,55 @@ int smart_home_agent_run(smart_home_agent_app_t *app,
     response.output_size = output_size;
 
     return agent_run(app->agent, &request, &response);
+}
+
+size_t smart_home_agent_tool_access_count(void)
+{
+    return sizeof(g_tool_access_items) / sizeof(g_tool_access_items[0]);
+}
+
+const smart_home_tool_access_item_t *smart_home_agent_tool_access_get(
+    size_t index)
+{
+    if (index >= smart_home_agent_tool_access_count()) {
+        return NULL;
+    }
+
+    return &g_tool_access_items[index];
+}
+
+int smart_home_agent_app_set_tool_enabled(smart_home_agent_app_t *app,
+                                          const char *tool_name,
+                                          int enabled)
+{
+    int ret;
+
+    if (!app || !app->agent || !tool_name) {
+        if (app) {
+            app->system_status.tools_status = AGENT_ERROR_INVALID;
+            smart_home_status_error(app, "Tool access", AGENT_ERROR_INVALID);
+        }
+        return AGENT_ERROR_INVALID;
+    }
+
+    ret = agent_tool_set_enabled(app->agent, tool_name, enabled);
+    app->system_status.tools_status = ret;
+    if (ret != AGENT_OK) {
+        smart_home_status_error(app, "Tool access", ret);
+        return ret;
+    }
+
+    app->system_status.last_error[0] = '\0';
+    return AGENT_OK;
+}
+
+int smart_home_agent_app_is_tool_enabled(const smart_home_agent_app_t *app,
+                                         const char *tool_name,
+                                         int *enabled)
+{
+    if (!app || !app->agent || !tool_name || !enabled) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    return agent_tool_is_enabled(app->agent, tool_name, enabled);
 }

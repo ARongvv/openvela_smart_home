@@ -24,13 +24,13 @@ cAGENT 已经实现了工具启用/禁用的基础闭环：
 | 设置接口 | 已实现 | `agent_tool_set_enabled(agent, name, enabled)` |
 | schema 过滤 | 已实现 | 禁用工具不会进入 LLM tools schema |
 | 执行拦截 | 已实现 | 禁用工具被调用时返回结构化错误 |
-| 状态查询 | 待补充 | 建议新增 `agent_tool_is_enabled()` |
+| 状态查询 | 已实现 | `agent_tool_is_enabled()` 查询单个工具启用状态 |
 
-smart_home 目前已经注册 9 个 LLM 可见工具，但尚未在应用层提供工具开关入口。
+smart_home 已注册 9 个 LLM 可见工具，并在应用层提供工具访问表和按工具名启用/禁用接口，LVGL Settings 页通过逐个开关接入该能力。
 
 ## cAGENT 侧最小补充
 
-建议在 cAGENT 公共 API 中增加只读查询接口：
+cAGENT 公共 API 已增加只读查询接口：
 
 ```c
 int agent_tool_is_enabled(const agent_t *agent,
@@ -72,7 +72,7 @@ int smart_home_agent_app_is_tool_enabled(const smart_home_agent_app_t *app,
                                          int *enabled);
 ```
 
-实现放在 `demos/smart_home/src/agent/smart_home_agent.c`。
+实现放在 `demos/smart_home/src/agent/smart_home_agent.c`，LVGL Settings 页通过这些接口初始化和切换工具开关。
 
 `set` 接口职责：
 
