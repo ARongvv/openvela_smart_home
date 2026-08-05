@@ -122,6 +122,7 @@ static int check_policy(agent_t *agent,
     policy_request.action = AGENT_POLICY_ACTION_TOOL_CALL;
     policy_request.tool_call = call;
 
+    /* 调用应用层注册的策略回调，对工具及参数进行产品级判定。 */
     decision = agent->policy_cb(&policy_request, agent->policy_user_data);
     if (decision == AGENT_POLICY_ALLOW) {
         return AGENT_OK;
