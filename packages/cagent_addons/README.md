@@ -34,6 +34,7 @@ packages/cagent_addons/
 ├── Kconfig / Make.defs / Makefile / CMakeLists.txt
 ├── include/cagent_addons/
 │   ├── errors.h / limits.h
+│   ├── cjson_compat.h    # host/openvela cJSON include 路径适配
 │   ├── transport.h / ws_transport.h / ws_frame.h
 │   ├── node_proto.h      # 帧编解码（纯协议，无平台依赖）
 │   ├── node_client.h     # node 角色：连接 gateway、响应 invoke
@@ -120,8 +121,11 @@ ctest --test-dir build-p2-host
   host 测试通过；
 - host 已通过真实回环链路验证 Node client → WS gateway → 动态注册 → cAGENT
   `agent_run()` → Node command → result，并覆盖 gateway 重启后的注销、自动重连和重注册；
-- 仍待实现：`demos/sensor_node`、官方语义 Python mock gateway 和 smart_home adapter。
-  因此库级真实网络链路已可用，但任务 B 的 openvela 应用级交付尚未完成；MCP bridge 仍待 P3。
+- `demos/sensor_node` 与 Goldfish 最小 defconfig 已实现：运行时 JSON 配置、非空共享
+  token、`temperature/fan/combined` profile、精确 schema，以及 `delay/error` 故障注入；
+  固件已在 `-Werror` 下完整编译、链接成功，并确认未启用 cAGENT/LVGL；
+- 仍待实现：官方语义 Python mock gateway 和 smart_home adapter。因此 Node 角色已有
+  openvela 应用级样例，但任务 B 的双端应用交付尚未完成；MCP bridge 仍待 P3。
 
 - P1 协议层 + node demo（`src/node/` + `demos/sensor_node`）
 - P2 gateway + glue（任务 B 完成）

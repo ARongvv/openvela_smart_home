@@ -1,0 +1,3 @@
+ifneq ($(CONFIG_SENSOR_NODE_DEMO),)
+CONFIGURED_APPS += $(APPDIR)/packages/demos/sensor_node
+endif

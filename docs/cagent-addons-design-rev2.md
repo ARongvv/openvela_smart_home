@@ -835,3 +835,32 @@ smart_home；不得把当前 mock transport 测试结果描述成 OpenClaw 网�
 
 因此当前可称为“**库级 Node 网络链路完成**”，不能称为“任务 B 应用交付完成”。下一批先
 落地 `sensor_node` 和独立 mock gateway，再进入 smart_home 步骤 4。
+
+### 13.4 2026-08-05：sensor_node 与 Goldfish 最小配置完成
+
+本轮完成步骤 2 的 openvela Node 角色应用：
+
+- 新增 `demos/sensor_node`，只依赖 `cagent_addons` Node client，不依赖 cAGENT、LLM、
+  LVGL 或 MCP；提供 CMake/Make/Kconfig 接入及独立运行说明；
+- 运行时从 `/data/sensor_node.json`（或命令行指定路径）读取 version 1 配置，严格校验
+  `ws://` endpoint、非空共享 token、node id、profile、模拟温度和故障参数；token 不进入
+  defconfig、不打印到日志，client 创建后立即清除应用侧副本；
+- `temperature`、`fan`、`combined` 三种 profile 分别发布 `get_temperature`、`set_fan`
+  或二者；命令 metadata 带精确 JSON Schema、read-only/side-effect risk 和 2 s/3 s
+  timeout；handler 还会做参数白名单校验，不能只依赖 LLM 生成正确参数；
+- 故障注入支持 `delay` 和 `error`。主动断线由停止 Node、停止 gateway 或断网完成，不在
+  command worker 内调用 client stop，避免线程自 join；
+- 新增 `board/goldfish-arm64/configs/sensor_node/defconfig`，只保留 Goldfish 启动、NSH、
+  文件系统、VirtIO 网络、TCP/UDP/DNS、随机源、cJSON、工作队列和 Node client 的最小
+  依赖闭包；生成配置确认 `CONFIG_CAGENT`、`CONFIG_SMART_HOME_DEMO`、
+  `CONFIG_GRAPHICS_LVGL` 均未启用；
+- 增加 `cjson_compat.h`，解决 host 上游头路径 `cJSON.h` 与 openvela 导出路径
+  `netutils/cJSON.h` 的差异，Node client/gateway/glue 共用同一入口；
+- host 端 6 组协议/gateway/端到端回归全部通过；Goldfish CMake 固件在 `-Werror` 下完成
+  1561 个目标的编译与最终链接，产出 `vela_ap.elf`/`vela_ap.bin`，并确认包含
+  `sensor_node_main`、Node client 和 WS transport 符号。
+
+步骤 2 尚有一个独立验收项：按官方 protocol 3 语义编写 Python mock gateway，并用它
+验证 challenge/connect/invoke 的 golden-frame 兼容性。当前真实 socket 端到端测试使用
+本项目 gateway，能证明实现闭环，但不能替代“第三方语义基准”验收。该项完成后再进入
+smart_home adapter（步骤 4），避免两个新端点仅对彼此兼容。

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "endpoint": "ws://10.0.2.2:18790/",
+  "auth_token": "replace-with-the-gateway-shared-token",
+  "node_id": "sensor-01",
+  "display_name": "Bedroom Sensor Node",
+  "profile": "combined",
+  "temperature_c": 29.1,
+  "fault": {
+    "command": "",
+    "mode": "none",
+    "delay_ms": 0
+  }
+}

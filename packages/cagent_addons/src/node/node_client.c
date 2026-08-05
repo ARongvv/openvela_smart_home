@@ -18,7 +18,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "cJSON.h"
+#include "cagent_addons/cjson_compat.h"
 
 #define NODE_ENDPOINT_SIZE 256
 #define NODE_RECONNECT_MIN_MS 1000u

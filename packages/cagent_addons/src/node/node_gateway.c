@@ -16,7 +16,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "cJSON.h"
+#include "cagent_addons/cjson_compat.h"
 
 #define GATEWAY_SEND_QUEUE_SIZE (CAGENT_ADDONS_MAX_NODES * 2 + 2)
 #define GATEWAY_CONTROL_MESSAGE_SIZE 512

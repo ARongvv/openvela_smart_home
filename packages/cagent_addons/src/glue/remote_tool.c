@@ -15,7 +15,7 @@
 #include <string.h>
 #include <time.h>
 
-#include "cJSON.h"
+#include "cagent_addons/cjson_compat.h"
 
 #define RESULT_PREFIX_RESERVE 64u
 

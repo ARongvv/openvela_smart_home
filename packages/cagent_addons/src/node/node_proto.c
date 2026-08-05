@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "cJSON.h"
+#include "cagent_addons/cjson_compat.h"
 
 #define DEFAULT_SCHEMA "{\"type\":\"object\",\"properties\":{}}"
 #define DEFAULT_TOOL_TIMEOUT_MS 8000u
