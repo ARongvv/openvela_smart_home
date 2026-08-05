@@ -82,6 +82,25 @@ cmake --build build-host
 ctest --test-dir build-host
 ```
 
+P2 gateway/glue 测试需要链接真实 cAGENT 静态库：
+
+```bash
+cmake -B build-p2-host -DCADDONS_BUILD_TESTS=ON \
+  -DCADDONS_NODE=ON -DCADDONS_GATEWAY=ON packages/cagent_addons
+cmake --build build-p2-host
+ctest --test-dir build-p2-host
+```
+
+## P2 线程与生命周期契约
+
+- transport reader 回调只更新 Node/catalog 状态并入队，不直接修改 cAGENT registry，
+  也不执行慢设备动作；
+- `agent_run()`、catalog mutation、工具启停由应用的单一 agent worker 串行执行；
+- `caddons_node_gateway_stop()` 会使 pending invoke 失败并排队注销在线节点工具；应用必须
+  应用完注销 mutation，确认调用已排空后，才能 destroy gateway/catalog；
+- 远程工具结果缓冲由 catalog 持有，只保证有效到下一次远程工具执行。当前 smart_home
+  单 worker 模型同一时刻只允许一个远程工具执行。
+
 ## 状态
 
 实施已于 2026-08-05 开始，按
@@ -91,7 +110,12 @@ ctest --test-dir build-host
   ai_agent protocol-3 golden frames 已冻结；
 - 步骤 1：有界 WS frame/upgrade 与 Node evt/req/res/connect codec 已实现，
   host 单元测试已接入；
-- transport socket、Node client/gateway、动态 glue 与 MCP bridge 仍待后续步骤实现。
+- P2 核心：Node gateway 鉴权/节点表/pending invoke/真实 deadline、远程 catalog、动态
+  registry mutation、引用排空和结果归一化已实现；使用 mock transport + 真实 cAGENT
+  host 测试通过；
+- 仍待实现：`ws_transport.c` socket/握手/reader 生命周期、Node client worker、
+  `sensor_node` 和 smart_home adapter。因此当前 P2 核心可独立验证，但任务 B 的真实网络
+  端到端链路尚不可用；MCP bridge 仍待 P3。
 
 - P1 协议层 + node demo（`src/node/` + `demos/sensor_node`）
 - P2 gateway + glue（任务 B 完成）

@@ -774,3 +774,32 @@ public API 接入，registry 并发由 smart\_home 单一 worker 串行化，真
 因此当前可以独立构建和测试**纯 WS/Node codec**，但还不能启动 Node 网络链路，也没有向
 cAGENT 注册远程工具。下一批从 `ws_transport.c` 和 Node client 状态机继续，不能跳过
 mock gateway 验收直接接 glue。
+
+### 13.2 2026-08-05：P2 gateway/glue 核心完成
+
+本轮完成了不依赖真实 socket 的 P2 核心，并用 mock transport + 真实 cAGENT 静态库验证：
+
+- `transport.h` 增加 transport 分配的 `peer_generation`，gateway 用
+  `(peer, peer_generation)` 识别连接实例，避免 peer 槽位复用后旧 disconnect 误删新连接；
+- gateway 实现共享 token 鉴权、Node 元数据/catalog、同名节点重连替换、每连接
+  `connection_gen`、pending invoke、单调时钟 deadline、超时失败和迟到 result 丢弃；
+- transport reader 回调只做有界解析和状态更新；challenge/hello/error 由独立控制发送
+  worker 发送，远程工具执行由 agent worker 发起，不阻塞 reader；
+- remote catalog 实现 Node/MCP/总量配额、public name 冲突拒绝、descriptor 深拷贝、
+  register/unregister mutation、enable/disable、inflight 引用排空及重连替换；
+- 动态注册使用完整 `agent_tool_t`，Node/MCP 的 `group_id` 分别为 10/20；远程结果统一为
+  `{ok, source, content}` 或结构化 error，且真实传入模型消息；
+- gateway stop 会终止 pending、将节点置为离线并排队注销工具。应用必须在销毁
+  gateway/catalog 前由单一 agent worker 应用全部 unregister mutation 并等待调用排空；
+- 新增 host 测试覆盖正确/错误 token、重连代际、旧连接迟到 disconnect、真实
+  `agent_run()` 远程调用、硬超时、迟到 result、执行中下线的延迟注销以及 stop 清理。
+
+本节所称“P2 核心完成”不等于任务 B 端到端完成。以下依赖仍未落地：
+
+- `ws_transport.c` 的 TCP/HTTP Upgrade、peer reader、send 串行、I/O deadline 和 stop/join；
+- Node client worker、官方语义 mock gateway、`demos/sensor_node`；
+- smart_home adapter 的初始化、mutation 消费、配置、UI/view model 接入；
+- QEMU/BOX-3 网络、栈与 heap 实测。
+
+因此下一步先补齐 P1 的真实 WS transport 和 Node client，再把已经验证的 P2 核心接入
+smart_home；不得把当前 mock transport 测试结果描述成 OpenClaw 网络互通完成。

@@ -44,6 +44,7 @@ caddons_node_gateway_t *caddons_node_gateway_create(
     const caddons_node_gateway_config_t *config);
 int caddons_node_gateway_start(caddons_node_gateway_t *gateway);
 int caddons_node_gateway_stop(caddons_node_gateway_t *gateway);
+/* Call only after the app worker has applied all queued unregister mutations. */
 void caddons_node_gateway_destroy(caddons_node_gateway_t *gateway);
 size_t caddons_node_gateway_list(const caddons_node_gateway_t *gateway,
                                  caddons_node_info_t *nodes,

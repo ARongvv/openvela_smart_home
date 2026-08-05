@@ -35,6 +35,7 @@ typedef enum {
 typedef struct {
     caddons_transport_event_type_t type;
     caddons_transport_peer_t *peer;
+    uint64_t peer_generation; /* Transport-assigned; changes when a slot is reused. */
     const uint8_t *payload;
     size_t payload_len;
     int error;
@@ -58,6 +59,8 @@ typedef struct {
                 uint64_t deadline_ms);
     int (*close_peer)(caddons_transport_t *transport,
                       caddons_transport_peer_t *peer);
+    uint64_t (*peer_generation)(caddons_transport_t *transport,
+                                const caddons_transport_peer_t *peer);
     int (*stop)(caddons_transport_t *transport);
     void (*deinit)(caddons_transport_t *transport);
 } caddons_transport_ops_t;

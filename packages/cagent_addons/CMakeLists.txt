@@ -48,6 +48,7 @@ if(COMMAND nuttx_add_library)
                 CAGENT_ADDONS_MAX_NODES=${CONFIG_CAGENT_ADDONS_MAX_NODES}
                 CAGENT_ADDONS_MAX_PENDING=${CONFIG_CAGENT_ADDONS_MAX_PENDING}
                 CAGENT_ADDONS_INVOKE_TIMEOUT_MS=${CONFIG_CAGENT_ADDONS_INVOKE_TIMEOUT_MS}
+                CAGENT_ADDONS_GATEWAY_STACK_SIZE=${CONFIG_CAGENT_ADDONS_GATEWAY_STACK_SIZE}
                 CAGENT_ADDONS_MAX_NODE_TOOLS=${CONFIG_CAGENT_ADDONS_MAX_NODE_TOOLS}
                 CAGENT_ADDONS_MAX_REMOTE_TOOLS=${CONFIG_CAGENT_ADDONS_MAX_REMOTE_TOOLS}
             )
@@ -84,12 +85,15 @@ project(cagent_addons VERSION 0.1.0 LANGUAGES C)
 
 option(CADDONS_NODE "Build the OpenClaw Node protocol layer" ON)
 option(CADDONS_NODE_CLIENT "Build the node-role client" ON)
+option(CADDONS_GATEWAY "Build the Node gateway and cAGENT glue" OFF)
 option(CADDONS_BUILD_TESTS "Build host-side unit tests" OFF)
 
 set(CADDONS_MAX_NODE_COMMANDS 8 CACHE STRING "Maximum commands per node")
 set(CADDONS_RECV_BUF_SIZE 4096 CACHE STRING "Single frame receive buffer size")
 set(CADDONS_CJSON_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../apps/netutils/cjson/cJSON"
     CACHE PATH "Directory containing cJSON.c and cJSON.h")
+set(CADDONS_CAGENT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../cAGENT"
+    CACHE PATH "Path to the cAGENT source directory")
 
 set(CADDONS_SOURCES src/common/errors.c)
 
@@ -102,6 +106,25 @@ endif()
 
 if(CADDONS_NODE_CLIENT)
     list(APPEND CADDONS_SOURCES src/node/node_client.c)
+endif()
+
+if(CADDONS_GATEWAY)
+    if(NOT CADDONS_NODE)
+        message(FATAL_ERROR "CADDONS_GATEWAY requires CADDONS_NODE")
+    endif()
+    if(NOT EXISTS "${CADDONS_CAGENT_DIR}/CMakeLists.txt")
+        message(FATAL_ERROR "cAGENT not found; set CADDONS_CAGENT_DIR")
+    endif()
+    set(CAGENT_MAX_TOOLS 24 CACHE STRING "Maximum registered tools" FORCE)
+    set(CAGENT_TOOL_SCHEMA_BUFFER_SIZE 8192 CACHE STRING "Tool schema buffer" FORCE)
+    set(CAGENT_TOOL_OUTPUT_MAX_SIZE 4096 CACHE STRING "Tool output buffer" FORCE)
+    set(CAGENT_MODEL_OPENAI OFF CACHE BOOL "OpenAI model is not needed by addon tests" FORCE)
+    set(CAGENT_MODEL_OPENAI_COMPAT OFF CACHE BOOL "OpenAI alias is not needed" FORCE)
+    add_subdirectory("${CADDONS_CAGENT_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/cagent")
+    list(APPEND CADDONS_SOURCES
+        src/node/node_gateway.c
+        src/glue/remote_tool.c
+    )
 endif()
 
 add_library(cagent_addons STATIC ${CADDONS_SOURCES})
@@ -129,6 +152,11 @@ target_compile_definitions(cagent_addons
         CAGENT_ADDONS_MAX_NODE_COMMANDS=${CADDONS_MAX_NODE_COMMANDS}
         CAGENT_ADDONS_RECV_BUF_SIZE=${CADDONS_RECV_BUF_SIZE}
 )
+
+if(CADDONS_GATEWAY)
+    find_package(Threads REQUIRED)
+    target_link_libraries(cagent_addons PUBLIC cagent Threads::Threads)
+endif()
 
 set_target_properties(cagent_addons PROPERTIES
     OUTPUT_NAME cagent_addons

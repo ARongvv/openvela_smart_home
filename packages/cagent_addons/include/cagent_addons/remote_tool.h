@@ -1,5 +1,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/** Dynamic remote-tool catalog. Registry mutations are applied by the app worker. */
+/**
+ * Dynamic remote-tool catalog.
+ *
+ * agent_run(), mutation application, enable changes, and catalog destruction
+ * must be serialized by one application worker. Transport callbacks may call
+ * discover/remove_source and only enqueue registry mutations. Result storage is
+ * owned by the catalog and remains valid until the next remote execution.
+ */
 #pragma once
 
 #include <stdbool.h>
@@ -74,6 +81,7 @@ typedef struct {
 } caddons_remote_mutation_t;
 
 caddons_remote_catalog_t *caddons_remote_catalog_create(void);
+/* Destroy only after all unregister mutations have been applied and calls drained. */
 void caddons_remote_catalog_destroy(caddons_remote_catalog_t *catalog);
 int caddons_remote_catalog_discover(caddons_remote_catalog_t *catalog,
                                     const caddons_remote_descriptor_t *tool);
@@ -90,6 +98,7 @@ size_t caddons_remote_catalog_list(const caddons_remote_catalog_t *catalog,
                                    caddons_remote_view_t *tools,
                                    size_t capacity);
 int caddons_remote_catalog_set_enabled(caddons_remote_catalog_t *catalog,
+                                       agent_t *agent,
                                        const char *public_name,
                                        bool enabled);
 int caddons_error_to_agent(int error);
