@@ -6,5 +6,8 @@ CODEBUDDY.md
 
 *.o
 
+# Runtime secrets must never be committed. The tracked file is only a template.
+config/secrets.json
+
 
 demos/smart_home/docs/espidf-iot-contest-proposal.md

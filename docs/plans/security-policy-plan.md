@@ -4,7 +4,7 @@
 > 目的：在 smart\_home 应用层接入 cAGENT 的 policy 钩子，实现可配置的
 > 工具调用黑白名单与参数级策略，补齐复赛任务 E"自定义命令黑白名单策略"
 > 及测试用例要求。
-> 与既有能力的关系：`docs/tool-access-control-plan.md`（整工具启停，
+> 与既有能力的关系：`docs/plans/tool-access-control-plan.md`（整工具启停，
 > 已实现）是粗粒度开关；本文档是其下的细粒度规则层，两者共用同一条
 > 执行链，不互相替代。
 

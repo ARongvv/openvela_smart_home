@@ -1,7 +1,7 @@
 # smart_home 工具启用/禁用接入实现方案
 
 > 演进说明：本文前半部分记录已落地的 9 工具静态管理方案。Node/MCP 动态工具接入后的目标
-> 方案以 `docs/cagent-tool-introspection-group-id-design.md` 为准：`group_id` 管应用定义的
+> 方案以 `docs/design/cagent-tool-introspection-group-id-design.md` 为准：`group_id` 管应用定义的
 > 生命周期/来源，`category_id` 管应用定义的展示分类，`flags` 管 core 通用风险属性。
 
 ## 目标

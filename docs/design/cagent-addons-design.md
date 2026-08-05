@@ -1,7 +1,7 @@
 # cagent\_addons 技术方案：多设备协作与 MCP 协议扩展
 
 > **已被修订：**本文是 v1 历史设计，仅用于理解演进背景，不再作为实现依据。
-> 当前设计事实来源是 [`docs/cagent-addons-design-rev2.md`](cagent-addons-design-rev2.md)：
+> 当前设计事实来源是 [`docs/design/cagent-addons-design-rev2.md`](cagent-addons-design-rev2.md)：
 > Node 以 WS/OpenClaw 为主传输、远程工具全量动态注册、MCP 使用 host sidecar + 设备端
 > 最小 RPC，本地 9 个工具保持细粒度，provider 延后评估。
 
@@ -10,8 +10,8 @@
 
 上游规划文档（目标与约束的来源，本文档不重复论证）：
 
-- `docs/multi-device-collaboration-plan.md`：中心协调、边缘确定性执行、安全链在 LLM 之外闭合
-- `docs/mcp-extension-plan.md`：完整 MCP 部署在网关/sidecar，嵌入式端只接入受限桥接接口
+- `docs/plans/multi-device-collaboration-plan.md`：中心协调、边缘确定性执行、安全链在 LLM 之外闭合
+- `docs/plans/mcp-extension-plan.md`：完整 MCP 部署在网关/sidecar，嵌入式端只接入受限桥接接口
 
 ## 1. 目标
 
@@ -470,8 +470,8 @@ P2 的 glue 稳定后 P3 主要是主机侧工作。
 
 - 官方 OpenClaw Node 实现：`packages/ai_agent/src/node/node_client.c`、
   `node_manager.c`（协议帧语义来源）
-- `docs/multi-device-collaboration-plan.md`（架构与安全约束）
-- `docs/mcp-extension-plan.md`（MCP 边界、RPC v1 草案、安全模型）
+- `docs/plans/multi-device-collaboration-plan.md`（架构与安全约束）
+- `docs/plans/mcp-extension-plan.md`（MCP 边界、RPC v1 草案、安全模型）
 - cAGENT public API：`packages/cAGENT/include/cagent/tools.h`、`policy.h`、
   `runtime.h`
 - [MCP 官方文档](https://modelcontextprotocol.io/docs/learn/architecture)

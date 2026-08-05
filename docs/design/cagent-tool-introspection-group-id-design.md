@@ -666,10 +666,10 @@ policy 和 UI 都不通过名称前缀决定来源。
 
 对齐以下文档：
 
-- `docs/cagent-addons-design-rev2.md`
+- `docs/design/cagent-addons-design-rev2.md`
   - 保留来源 0/10/20；
   - 把“UI 由静态表和 glue catalog 合并”更新为 core 自省 + catalog 扩展状态；
-- `docs/tool-access-control-plan.md`
+- `docs/plans/tool-access-control-plan.md`
   - 将“第一阶段只使用 9 项静态表”标记为已被动态管理需求扩展；
 - `docs/HANDOVER.md`
   - 记录新增 API、线程契约和测试命令；

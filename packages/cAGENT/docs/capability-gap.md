@@ -10,7 +10,7 @@
 > 维护原则：`include/`、`src/`、`Kconfig` 为事实来源；本文件的"已具备"
 > 与"缺口"描述均可在源码中验证，不把 architecture.md 中"目标职责"当作已实现。
 >
-> 配套文档：`openvela_smarthome/docs/cagent-addons-design-rev2.md`（B/C 当前实施方案，
+> 配套文档：`openvela_smarthome/docs/design/cagent-addons-design-rev2.md`（B/C 当前实施方案，
 > 本文件中的"addons 包"即该方案定义的 `packages/cagent_addons/`）。
 
 ## 一、结论摘要

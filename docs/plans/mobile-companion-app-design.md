@@ -4,7 +4,7 @@
 >
 > 本文定义自建手机 App 的边界、接口和交付节奏。它补充 `smart_home` 的 LVGL
 > 设备端 UI，不替代 cAGENT、Node 或 MCP sidecar。远程工具接入原则以
-> `docs/cagent-addons-design-rev2.md` 为准。
+> `docs/design/cagent-addons-design-rev2.md` 为准。
 
 ## 一、目标与产品定位
 

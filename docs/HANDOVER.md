@@ -7,7 +7,7 @@
 > 无需重新从零调研。
 >
 > **2026-08-05 更新：**任务 B/C 的当前设计已冻结为
-> `docs/cagent-addons-design-rev2.md`。本次更新替换了原交接稿中的 MQTT-first、3 个聚合
+> `docs/design/cagent-addons-design-rev2.md`。本次更新替换了原交接稿中的 MQTT-first、3 个聚合
 > 工具和 provider 未决结论；v1 只保留为历史背景。
 
 ---
@@ -78,9 +78,9 @@ openvela_smarthome/
 | 文件 | 核对重点 |
 |------|----------|
 | `docs/HANDOVER.md` | 交接事实、实施进度与下一步 |
-| `docs/llm-backend-toolcall-comparison.md` | 任务 D：多 LLM 工具调用对比方案 |
-| `docs/security-policy-plan.md` | 任务 E：policy 细粒度策略方案 |
-| `docs/mobile-companion-app-design.md` | 任务 F：手机 Companion App 方案 |
+| `docs/plans/llm-backend-toolcall-comparison.md` | 任务 D：多 LLM 工具调用对比方案 |
+| `docs/plans/security-policy-plan.md` | 任务 E：policy 细粒度策略方案 |
+| `docs/plans/mobile-companion-app-design.md` | 任务 F：手机 Companion App 方案 |
 | `demos/smart_home/docs/skill-hot-reload.md` | 任务 A：Skill 热加载方案 |
 
 ### 3.3 工作区注意项
@@ -116,7 +116,7 @@ openvela_smarthome/
    - `category_id`：应用定义的展示分类，smart_home 使用 Uncategorized/Query/Control/Skill；
    - `flags`：cAGENT core 通用可见性和风险属性，policy 不从 category 推导权限；
    - core 已存储 category；只读 list/get 与 policy 透传待实现。core 不解释应用数字；实施
-     步骤见 `docs/cagent-tool-introspection-group-id-design.md`。
+     步骤见 `docs/design/cagent-tool-introspection-group-id-design.md`。
 
 ### 4.2 参考实现（openvela 官方 ai_agent）
 

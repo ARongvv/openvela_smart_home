@@ -2,7 +2,7 @@
 
 > 状态：2026-08-05，基于任务 B/C 的实现讨论修订。
 >
-> 本文是 `docs/cagent-addons-design.md`（v1）的当前设计事实来源。v1 中未被
+> 本文是 `docs/design/cagent-addons-design.md`（v1）的当前设计事实来源。v1 中未被
 > 本文明确替换的 OpenClaw 帧语义、pending 表、结果归一化和安全链仍然有效。
 
 ## 一、目标、范围与结论
@@ -256,7 +256,7 @@ group/category 自动分组或授权。
 Settings 页以 core registry snapshot 为工具定义事实源，再合并 addons catalog 的在线状态、
 route 和 connection generation。policy 使用自省得到的 group + flags 与精确工具规则；
 category 只用于 UI 展示、筛选和排序。详细契约见
-`docs/cagent-tool-introspection-group-id-design.md`。
+`docs/design/cagent-tool-introspection-group-id-design.md`。
 
 ### 3.5 Node 工具元数据
 
@@ -746,9 +746,9 @@ catalog diff，不先清空全部工具。对于可能有副作用的 MCP tool�
 | 新增 | `scripts/mcp_gateway.example.json`                            | 无凭据的 allowlist/风险/timeout 示例                       |
 | 新增 | `tests/integration/mock_openclaw_gateway.py`                  | 按官方 protocol 3/golden frames 实现的主机主验收 gateway |
 | 新增 | `tests/integration/` 其余文件                                  | 双节点协作、MCP fake server、故障注入及 P4 官方互通脚本 |
-| 修改 | `docs/mcp-extension-plan.md`                                  | 与本文唯一 RPC contract、sidecar 边界和名称规则对齐               |
+| 修改 | `docs/plans/mcp-extension-plan.md`                                  | 与本文唯一 RPC contract、sidecar 边界和名称规则对齐               |
 | 修改 | `docs/HANDOVER.md`                                            | 删除 MQTT-first/本地工具聚合等已被 rev2 替换的旧结论                |
-| 修改 | `docs/cagent-addons-design.md`                                | 页首标记 v1 已被 rev2 替代，避免继续作为实现依据                      |
+| 修改 | `docs/design/cagent-addons-design.md`                                | 页首标记 v1 已被 rev2 替代，避免继续作为实现依据                      |
 
 本期原则上**不修改** `packages/cAGENT/src/` 和 `packages/cAGENT/include/`：动态工具通过现有
 public API 接入，registry 并发由 smart\_home 单一 worker 串行化，真实网络超时由 addon
