@@ -20,6 +20,7 @@ README 只保留项目结构、核心能力和常用构建流程。更细的设�
 | [docs/chat-thinking-chain.md](docs/chat-thinking-chain.md) | Chat 可解释事件链设计 | 调整 cAGENT event、工具调用卡片和模型响应展示 |
 | [docs/environment-simulation.md](docs/environment-simulation.md) | 环境模拟设计 | 理解 Temp/Humidity/Light 如何进入 `get_home_status` 和 Agent context |
 | [docs/multi-llm-backend.md](docs/multi-llm-backend.md) | 多 LLM 后端与安全管控方案 | 扩展 Settings 页、后端 preset、API key 和模型配置校验 |
+| [docs/node-gateway.md](docs/node-gateway.md) | Node gateway 联调 | 将两个 sensor_node 接入 smart_home，验证动态远程工具注册 |
 | [docs/mbedtls-transport-route-b.md](docs/mbedtls-transport-route-b.md) | HTTPS transport 解耦方案 | 处理 ESP32-S3 Wi-Fi/HAL mbedTLS 与 apps mbedTLS 冲突 |
 | [docs/espidf-iot-contest-proposal.md](docs/espidf-iot-contest-proposal.md) | ESP-IDF 方向参赛文案 | 复用 smart_home/cAGENT 能力撰写 ESP-IDF AIoT 申报材料 |
 | [docs/基于 openvela智能体 的智能家居控制系统的比赛.md](<docs/基于 openvela智能体 的智能家居控制系统的比赛.md>) | 赛题/任务说明 | 查看项目背景、评分点和交付要求 |

@@ -12,6 +12,12 @@ if(CONFIG_SMART_HOME_DEMO)
     src/tools/smart_home_tools.c
     src/ui/smart_home_ui.c
   )
+  set(SMART_HOME_DEPS cagent)
+
+  if(CONFIG_SMART_HOME_NODE_GATEWAY)
+    list(APPEND SMART_HOME_SRCS src/addons/smart_home_node_gateway.c)
+    list(APPEND SMART_HOME_DEPS cagent_addons)
+  endif()
 
   if(CONFIG_SMART_HOME_DEMO_UI_LVGL)
     list(APPEND SMART_HOME_SRCS
@@ -40,7 +46,7 @@ if(CONFIG_SMART_HOME_DEMO)
     NAME smart_home
     SRCS
       ${SMART_HOME_SRCS}
-    DEPENDS cagent
+    DEPENDS ${SMART_HOME_DEPS}
     STACKSIZE ${CONFIG_SMART_HOME_DEMO_STACKSIZE}
     PRIORITY ${CONFIG_SMART_HOME_DEMO_PRIORITY}
   )

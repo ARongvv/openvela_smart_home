@@ -5,6 +5,9 @@ MODULE = y
 ifneq ($(CONFIG_SMART_HOME_DEMO),)
   MAINSRC   += src/app/smart_home_main.c
   CSRCS     += src/agent/smart_home_agent.c
+  ifneq ($(CONFIG_SMART_HOME_NODE_GATEWAY),)
+    CSRCS   += src/addons/smart_home_node_gateway.c
+  endif
   CSRCS     += src/config/smart_home_backends.c
   CSRCS     += src/device/smart_home_device.c
   CSRCS     += src/net/smart_home_network.c
@@ -38,6 +41,7 @@ ifneq ($(CONFIG_SMART_HOME_DEMO),)
   STACKSIZE += $(CONFIG_SMART_HOME_DEMO_STACKSIZE)
 
   CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src
+  CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/addons
   CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/agent
   CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/config
   CFLAGS += ${INCDIR_PREFIX}$(CURDIR)/src/device

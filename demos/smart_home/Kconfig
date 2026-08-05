@@ -20,6 +20,48 @@ config SMART_HOME_DEMO_PRIORITY
     int "Smart home demo task priority"
     default 100
 
+config SMART_HOME_NODE_GATEWAY
+    bool "OpenClaw Node gateway"
+    default n
+    select CAGENT_ADDONS
+    select CAGENT_ADDONS_NODE
+    select CAGENT_ADDONS_NODE_GATEWAY
+    help
+      Make smart_home the trusted OpenClaw Node gateway. Connected Node
+      commands are dynamically registered into the local cAGENT instance.
+      The shared token is read from SMART_HOME_NODE_GATEWAY_SECRETS_PATH;
+      it is never compiled into the firmware.
+
+if SMART_HOME_NODE_GATEWAY
+
+config SMART_HOME_NODE_GATEWAY_SECRETS_PATH
+    string "Node gateway secrets JSON path"
+    default "/data/smart_home/secrets.json"
+    help
+      Version 1 secrets JSON containing node_gateway.shared_token. The
+      gateway refuses to start if this file is absent, malformed, or has an
+      empty token.
+
+config SMART_HOME_NODE_GATEWAY_BIND_HOST
+    string "Node gateway bind address"
+    default "0.0.0.0"
+
+config SMART_HOME_NODE_GATEWAY_PORT
+    int "Node gateway WebSocket port"
+    default 18790
+    range 1 65535
+
+config SMART_HOME_NODE_GATEWAY_WORKER_STACKSIZE
+    int "Node gateway catalog worker stack size"
+    default 8192
+    range 4096 32768
+    help
+      Stack for the smart_home worker that serializes remote-tool registry
+      mutations with agent runs. WebSocket transport threads are configured
+      separately by cAGENT addons.
+
+endif
+
 config SMART_HOME_DEMO_DATA_ROOT
     string "Smart home demo data root"
     default "/data"

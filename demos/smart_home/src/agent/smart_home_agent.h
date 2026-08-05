@@ -31,9 +31,16 @@ typedef struct {
     int skills_status;
     int tools_status;
     int model_status;
+    int node_gateway_status;
     size_t skills_loaded;
     char last_error[96];
 } smart_home_system_status_t;
+
+#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#include <pthread.h>
+
+typedef struct smart_home_node_gateway smart_home_node_gateway_t;
+#endif
 
 typedef struct {
     agent_t *agent;
@@ -42,6 +49,11 @@ typedef struct {
     smart_home_model_config_t model_config;
     smart_home_system_status_t system_status;
     uint64_t run_start_ms;
+#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+    pthread_mutex_t agent_mutex;
+    int agent_mutex_initialized;
+    smart_home_node_gateway_t *node_gateway;
+#endif
 } smart_home_agent_app_t;
 
 #define SMART_HOME_TOOL_ACCESS_MAX 9
