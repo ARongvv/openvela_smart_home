@@ -21,3 +21,6 @@ Make.dep
 # OS
 .DS_Store
 Thumbs.db
+
+
+/packages/cagent_addons/build/
