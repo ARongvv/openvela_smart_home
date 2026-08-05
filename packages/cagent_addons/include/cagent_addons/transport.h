@@ -59,6 +59,10 @@ typedef struct {
                 uint64_t deadline_ms);
     int (*close_peer)(caddons_transport_t *transport,
                       caddons_transport_peer_t *peer);
+    /* Optional transport-native heartbeat (WS ping, MQTT keepalive, etc.). */
+    int (*keepalive)(caddons_transport_t *transport,
+                     caddons_transport_peer_t *peer,
+                     uint64_t deadline_ms);
     uint64_t (*peer_generation)(caddons_transport_t *transport,
                                 const caddons_transport_peer_t *peer);
     int (*stop)(caddons_transport_t *transport);

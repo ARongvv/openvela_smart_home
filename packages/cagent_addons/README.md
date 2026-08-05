@@ -34,7 +34,7 @@ packages/cagent_addons/
 ├── Kconfig / Make.defs / Makefile / CMakeLists.txt
 ├── include/cagent_addons/
 │   ├── errors.h / limits.h
-│   ├── transport.h / ws_frame.h
+│   ├── transport.h / ws_transport.h / ws_frame.h
 │   ├── node_proto.h      # 帧编解码（纯协议，无平台依赖）
 │   ├── node_client.h     # node 角色：连接 gateway、响应 invoke
 │   ├── node_gateway.h    # gateway 角色（depend CAGENT）
@@ -45,6 +45,8 @@ packages/cagent_addons/
     │   ├── node_proto.c
     │   ├── node_client.c
     │   └── node_gateway.c
+    ├── transport/
+    │   └── ws_transport.c
     ├── glue/
     │   └── remote_tool.c
     └── mcp/
@@ -108,14 +110,18 @@ ctest --test-dir build-p2-host
 
 - 步骤 0：公共错误码、资源上限、transport ownership、Node API 和
   ai_agent protocol-3 golden frames 已冻结；
-- 步骤 1：有界 WS frame/upgrade 与 Node evt/req/res/connect codec 已实现，
-  host 单元测试已接入；
+- 步骤 1：有界 WS frame/upgrade、真实 plain-TCP WebSocket client/server 与 Node
+  evt/req/res/connect codec 已实现；支持 partial I/O、client mask、ping/pong、close、
+  每 peer send mutex、I/O deadline 和 stop/join；
+- 步骤 2（client 部分）：Node client 的 challenge/connect、精确 `toolMeta`、有界命令
+  worker、结果回送、keepalive 和带 jitter 指数退避重连已实现；
 - P2 核心：Node gateway 鉴权/节点表/pending invoke/真实 deadline、远程 catalog、动态
   registry mutation、引用排空和结果归一化已实现；使用 mock transport + 真实 cAGENT
   host 测试通过；
-- 仍待实现：`ws_transport.c` socket/握手/reader 生命周期、Node client worker、
-  `sensor_node` 和 smart_home adapter。因此当前 P2 核心可独立验证，但任务 B 的真实网络
-  端到端链路尚不可用；MCP bridge 仍待 P3。
+- host 已通过真实回环链路验证 Node client → WS gateway → 动态注册 → cAGENT
+  `agent_run()` → Node command → result，并覆盖 gateway 重启后的注销、自动重连和重注册；
+- 仍待实现：`demos/sensor_node`、官方语义 Python mock gateway 和 smart_home adapter。
+  因此库级真实网络链路已可用，但任务 B 的 openvela 应用级交付尚未完成；MCP bridge 仍待 P3。
 
 - P1 协议层 + node demo（`src/node/` + `demos/sensor_node`）
 - P2 gateway + glue（任务 B 完成）

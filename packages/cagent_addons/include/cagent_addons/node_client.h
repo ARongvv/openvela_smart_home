@@ -48,11 +48,13 @@ typedef struct {
     const char *platform;
     const char *device_family;
     const char *version;
+    /* Metadata is deep-copied; execute/user_data must remain valid until destroy. */
     const caddons_node_command_entry_t *commands;
     size_t command_count;
     uint32_t reconnect_min_ms;
     uint32_t reconnect_max_ms;
     uint32_t keepalive_ms;
+    /* Runs on an internal transport/supervisor thread and must not block. */
     caddons_node_state_fn state_fn;
     void *state_user_data;
 } caddons_node_client_config_t;
@@ -60,6 +62,7 @@ typedef struct {
 caddons_node_client_t *caddons_node_client_create(
     const caddons_node_client_config_t *config);
 int caddons_node_client_start(caddons_node_client_t *client);
+/* Joins transport threads and the current command handler, if one is running. */
 int caddons_node_client_stop(caddons_node_client_t *client);
 void caddons_node_client_destroy(caddons_node_client_t *client);
 caddons_node_client_state_t caddons_node_client_state(

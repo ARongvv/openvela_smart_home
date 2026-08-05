@@ -25,17 +25,25 @@ if(COMMAND nuttx_add_library)
         # Protocol layer: no CAGENT dependency
         if(CONFIG_CAGENT_ADDONS_NODE)
             list(APPEND CADDONS_SOURCES
+                src/transport/ws_transport.c
                 src/node/ws_frame.c
                 src/node/node_proto.c
             )
             target_compile_definitions(nuttx INTERFACE
                 CAGENT_ADDONS_MAX_NODE_COMMANDS=${CONFIG_CAGENT_ADDONS_MAX_NODE_COMMANDS}
                 CAGENT_ADDONS_RECV_BUF_SIZE=${CONFIG_CAGENT_ADDONS_RECV_BUF_SIZE}
+                CAGENT_ADDONS_WS_CONNECT_TIMEOUT_MS=${CONFIG_CAGENT_ADDONS_WS_CONNECT_TIMEOUT_MS}
+                CAGENT_ADDONS_WS_IO_TIMEOUT_MS=${CONFIG_CAGENT_ADDONS_WS_IO_TIMEOUT_MS}
+                CAGENT_ADDONS_TRANSPORT_STACK_SIZE=${CONFIG_CAGENT_ADDONS_TRANSPORT_STACK_SIZE}
             )
         endif()
 
         if(CONFIG_CAGENT_ADDONS_NODE_CLIENT)
             list(APPEND CADDONS_SOURCES src/node/node_client.c)
+            target_compile_definitions(nuttx INTERFACE
+                CAGENT_ADDONS_NODE_CLIENT_STACK_SIZE=${CONFIG_CAGENT_ADDONS_NODE_CLIENT_STACK_SIZE}
+                CAGENT_ADDONS_NODE_QUEUE_SIZE=${CONFIG_CAGENT_ADDONS_NODE_QUEUE_SIZE}
+            )
         endif()
 
         # Glue layer: requires CAGENT
@@ -99,12 +107,16 @@ set(CADDONS_SOURCES src/common/errors.c)
 
 if(CADDONS_NODE)
     list(APPEND CADDONS_SOURCES
+        src/transport/ws_transport.c
         src/node/ws_frame.c
         src/node/node_proto.c
     )
 endif()
 
 if(CADDONS_NODE_CLIENT)
+    if(NOT CADDONS_NODE)
+        message(FATAL_ERROR "CADDONS_NODE_CLIENT requires CADDONS_NODE")
+    endif()
     list(APPEND CADDONS_SOURCES src/node/node_client.c)
 endif()
 
@@ -153,9 +165,13 @@ target_compile_definitions(cagent_addons
         CAGENT_ADDONS_RECV_BUF_SIZE=${CADDONS_RECV_BUF_SIZE}
 )
 
-if(CADDONS_GATEWAY)
+if(CADDONS_NODE OR CADDONS_GATEWAY)
     find_package(Threads REQUIRED)
-    target_link_libraries(cagent_addons PUBLIC cagent Threads::Threads)
+    target_link_libraries(cagent_addons PUBLIC Threads::Threads)
+endif()
+
+if(CADDONS_GATEWAY)
+    target_link_libraries(cagent_addons PUBLIC cagent)
 endif()
 
 set_target_properties(cagent_addons PROPERTIES

@@ -803,3 +803,35 @@ mock gateway 验收直接接 glue。
 
 因此下一步先补齐 P1 的真实 WS transport 和 Node client，再把已经验证的 P2 核心接入
 smart_home；不得把当前 mock transport 测试结果描述成 OpenClaw 网络互通完成。
+
+### 13.3 2026-08-05：真实 WS transport 与 Node client 完成
+
+本轮补齐了 P2 核心依赖的真实网络路径：
+
+- 新增 `ws_transport.h/.c`，实现 `ws://` endpoint 解析、非阻塞 TCP connect/listen、
+  client/server HTTP Upgrade、每 peer reader、每 peer send mutex 和 partial send/recv；
+- 接收路径复用步骤 1 的有界 parser，只接受单帧 text/ping/pong/close，按角色强制校验
+  mask；协议错误和超长帧发送相应 close code 后断开，不按远端长度分配内存；
+- `stop()` 先关闭 listener、shutdown 正在 Upgrade/读取的 peer，再 join accept 和所有
+  reader；返回后不再产生 callback。peer 槽位复用会分配更大的 `peer_generation`；
+- transport ops 增加可选 `keepalive()`，WS 映射为 ping；未来 MQTT 可以映射为其原生
+  keepalive，而 Node client 不需要依赖 WS 私有类型；
+- Node client 实现完整状态机、共享 token、protocol 3 connect、精确 `toolMeta`、响应 id
+  关联、受限命令队列和独立 command worker；设备动作不在 transport reader 中执行；
+- 断线后使用带 jitter 的有界指数退避重连，连接期间按配置发送 transport keepalive；
+  metadata 和配置字符串由 client 深拷贝，handler/user_data 生命周期由调用方持有；
+- 新增真实 localhost 测试，覆盖双向 WS 文本、mask、ping/pong、close、重连 generation，
+  以及 Node client → gateway → remote catalog → 真实 cAGENT → Node handler → result 的
+  完整调用；gateway 重启后工具会注销，client 自动重连并重新注册后可再次调用；
+- host `-Wall -Wextra -Werror` 和 Address/Undefined sanitizer 的 6 组测试全部通过；
+  以 host libc 进入 `__NuttX__` 条件分支的独立编译也通过。
+
+仍未完成的步骤 2/任务 B 应用层内容：
+
+- `demos/sensor_node` 及其 QEMU defconfig；
+- 按官方语义独立实现的 Python mock gateway 验收（当前端到端测试使用本项目 gateway）；
+- smart_home adapter、运行时配置、UI/view model 与板级资源实测；
+- `wss://` 不在本期范围，当前 plain WS 仍仅允许可信 LAN + 非空共享 token。
+
+因此当前可称为“**库级 Node 网络链路完成**”，不能称为“任务 B 应用交付完成”。下一批先
+落地 `sensor_node` 和独立 mock gateway，再进入 smart_home 步骤 4。

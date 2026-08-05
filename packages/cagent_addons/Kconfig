@@ -73,6 +73,36 @@ config CAGENT_ADDONS_RECV_BUF_SIZE
     range 512 16384
     depends on CAGENT_ADDONS_NODE
 
+config CAGENT_ADDONS_WS_CONNECT_TIMEOUT_MS
+    int "WebSocket TCP/Upgrade timeout in ms"
+    default 5000
+    range 500 30000
+    depends on CAGENT_ADDONS_NODE
+
+config CAGENT_ADDONS_WS_IO_TIMEOUT_MS
+    int "WebSocket control-frame I/O timeout in ms"
+    default 2000
+    range 100 10000
+    depends on CAGENT_ADDONS_NODE
+
+config CAGENT_ADDONS_TRANSPORT_STACK_SIZE
+    int "WebSocket accept/reader thread stack size"
+    default 8192
+    range 4096 32768
+    depends on CAGENT_ADDONS_NODE
+
+config CAGENT_ADDONS_NODE_CLIENT_STACK_SIZE
+    int "Node client supervisor/command worker stack size"
+    default 8192
+    range 4096 32768
+    depends on CAGENT_ADDONS_NODE_CLIENT
+
+config CAGENT_ADDONS_NODE_QUEUE_SIZE
+    int "Node client invoke queue depth"
+    default 4
+    range 1 16
+    depends on CAGENT_ADDONS_NODE_CLIENT
+
 config CAGENT_ADDONS_MAX_PENDING
     int "Maximum concurrent invokes (gateway)"
     default 4

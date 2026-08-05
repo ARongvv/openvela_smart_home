@@ -402,7 +402,7 @@ static void handle_connect(caddons_node_gateway_t *gateway,
                            uint64_t peer_generation,
                            const caddons_node_frame_t *frame)
 {
-    caddons_node_connect_t connect;
+    caddons_node_connect_t *connect;
     node_entry_t *node;
     caddons_transport_peer_t *old_peer = NULL;
     uint64_t old_peer_generation = 0;
@@ -411,27 +411,39 @@ static void handle_connect(caddons_node_gateway_t *gateway,
     char safe_node_id[CAGENT_ADDONS_NODE_ID_SIZE + 1];
     char route_prefix[CAGENT_ADDONS_ROUTE_ID_SIZE + 1];
     size_t i;
-    int rc = caddons_node_parse_connect(frame, &connect);
-    if (rc != CADDONS_OK || !token_equal(gateway->auth_token, connect.auth_token)) {
+    int rc;
+    connect = malloc(sizeof(*connect));
+    if (!connect) {
+        if (gateway->transport->ops->close_peer)
+            gateway->transport->ops->close_peer(gateway->transport, peer);
+        return;
+    }
+    rc = caddons_node_parse_connect(frame, connect);
+    if (rc != CADDONS_OK || !token_equal(gateway->auth_token, connect->auth_token)) {
         queue_response(gateway, peer, peer_generation, frame->id, false,
                        rc == CADDONS_ERR_VERSION
                            ? "{\"code\":\"INVALID_PROTOCOL\",\"message\":\"protocol 3 required\"}"
                            : "{\"code\":\"UNAUTHORIZED\",\"message\":\"connection rejected\"}");
         if (gateway->transport->ops->close_peer)
             gateway->transport->ops->close_peer(gateway->transport, peer);
+        free(connect);
         return;
     }
-    if (caddons_node_sanitize_name(connect.node_id, safe_node_id,
-                                   sizeof(safe_node_id)) != CADDONS_OK) return;
+    if (caddons_node_sanitize_name(connect->node_id, safe_node_id,
+                                   sizeof(safe_node_id)) != CADDONS_OK) {
+        free(connect);
+        return;
+    }
 
     pthread_mutex_lock(&gateway->mutex);
     node = find_node_id(gateway, safe_node_id);
-    if (node && strcmp(node->source_node_id, connect.node_id) != 0) {
+    if (node && strcmp(node->source_node_id, connect->node_id) != 0) {
         pthread_mutex_unlock(&gateway->mutex);
         queue_response(gateway, peer, peer_generation, frame->id, false,
                        "{\"code\":\"NAME_COLLISION\",\"message\":\"sanitized node id collision\"}");
         if (gateway->transport->ops->close_peer)
             gateway->transport->ops->close_peer(gateway->transport, peer);
+        free(connect);
         return;
     }
     if (node) {
@@ -454,21 +466,22 @@ static void handle_connect(caddons_node_gateway_t *gateway,
         pthread_mutex_unlock(&gateway->mutex);
         queue_response(gateway, peer, peer_generation, frame->id, false,
                        "{\"code\":\"MAX_NODES\",\"message\":\"node limit reached\"}");
+        free(connect);
         return;
     }
     memset(node, 0, sizeof(*node));
     node->used = true; node->online = true; node->peer = peer;
     node->peer_generation = peer_generation;
     node->connection_gen = ++gateway->next_connection_gen;
-    strcpy(node->source_node_id, connect.node_id);
+    strcpy(node->source_node_id, connect->node_id);
     strcpy(node->info.node_id, safe_node_id);
     snprintf(node->info.display_name, sizeof(node->info.display_name), "%s",
-             connect.display_name);
-    snprintf(node->info.platform, sizeof(node->info.platform), "%s", connect.platform);
+             connect->display_name);
+    snprintf(node->info.platform, sizeof(node->info.platform), "%s", connect->platform);
     snprintf(node->info.device_family, sizeof(node->info.device_family), "%s",
-             connect.device_family);
+             connect->device_family);
     node->info.connection_gen = node->connection_gen;
-    node->info.command_count = connect.command_count;
+    node->info.command_count = connect->command_count;
     node->info.online = true;
     new_connection_gen = node->connection_gen;
     pthread_mutex_unlock(&gateway->mutex);
@@ -478,22 +491,22 @@ static void handle_connect(caddons_node_gateway_t *gateway,
         caddons_remote_catalog_remove_source(gateway->catalog, CADDONS_TOOL_NODE,
                                              route_prefix, old_connection_gen);
     }
-    for (i = 0; i < connect.command_count; i++) {
+    for (i = 0; i < connect->command_count; i++) {
         caddons_remote_descriptor_t tool;
         memset(&tool, 0, sizeof(tool));
         tool.origin = CADDONS_TOOL_NODE;
         if (snprintf(tool.route_id, sizeof(tool.route_id), "node:%s:%s",
-                     safe_node_id, connect.commands[i].command) >= (int)sizeof(tool.route_id)
+                     safe_node_id, connect->commands[i].command) >= (int)sizeof(tool.route_id)
             || caddons_node_public_name("node", safe_node_id,
-                                        connect.commands[i].command,
+                                        connect->commands[i].command,
                                         tool.public_name, sizeof(tool.public_name)) != CADDONS_OK)
             continue;
-        strcpy(tool.source_name, connect.commands[i].command);
-        strcpy(tool.description, connect.commands[i].description);
-        strcpy(tool.input_schema_json, connect.commands[i].input_schema_json);
-        tool.risk = connect.commands[i].risk;
-        tool.timeout_ms = connect.commands[i].timeout_ms < gateway->invoke_timeout_ms
-            ? connect.commands[i].timeout_ms : gateway->invoke_timeout_ms;
+        strcpy(tool.source_name, connect->commands[i].command);
+        strcpy(tool.description, connect->commands[i].description);
+        strcpy(tool.input_schema_json, connect->commands[i].input_schema_json);
+        tool.risk = connect->commands[i].risk;
+        tool.timeout_ms = connect->commands[i].timeout_ms < gateway->invoke_timeout_ms
+            ? connect->commands[i].timeout_ms : gateway->invoke_timeout_ms;
         tool.connection_gen = new_connection_gen;
         tool.execute = gateway_backend_execute;
         tool.backend_context = gateway;
@@ -510,6 +523,7 @@ static void handle_connect(caddons_node_gateway_t *gateway,
     }
     if (old_peer && gateway->transport->ops->close_peer)
         gateway->transport->ops->close_peer(gateway->transport, old_peer);
+    free(connect);
     notify_catalog(gateway);
 }
 
