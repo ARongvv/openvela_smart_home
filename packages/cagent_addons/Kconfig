@@ -11,7 +11,7 @@ menuconfig CAGENT_ADDONS
       demos/sensor_node) can use it; the gateway/glue and MCP modules
       depend on CAGENT public API only.
 
-      See openvela_smarthome/docs/cagent-addons-design.md.
+      See openvela_smarthome/docs/cagent-addons-design-rev2.md.
 
 if CAGENT_ADDONS
 
@@ -23,6 +23,7 @@ config CAGENT_ADDONS_NODE
     help
       Platform-independent protocol layer: WebSocket framing and
       OpenClaw Node frame codec. Does not depend on CAGENT.
+    select NETUTILS_CJSON
 
 config CAGENT_ADDONS_NODE_CLIENT
     bool "Node role (connect to a gateway, serve invokes)"
@@ -57,32 +58,76 @@ menu "Capacity limits"
 config CAGENT_ADDONS_MAX_NODES
     int "Maximum connected nodes (gateway)"
     default 4
+    range 1 8
     depends on CAGENT_ADDONS_NODE_GATEWAY
 
 config CAGENT_ADDONS_MAX_NODE_COMMANDS
     int "Maximum commands per node"
     default 8
+    range 1 16
     depends on CAGENT_ADDONS_NODE
 
 config CAGENT_ADDONS_RECV_BUF_SIZE
     int "Single WebSocket frame receive buffer size"
     default 4096
+    range 512 16384
     depends on CAGENT_ADDONS_NODE
 
 config CAGENT_ADDONS_MAX_PENDING
     int "Maximum concurrent invokes (gateway)"
     default 4
+    range 1 16
     depends on CAGENT_ADDONS_NODE_GATEWAY
 
 config CAGENT_ADDONS_INVOKE_TIMEOUT_MS
     int "Node invoke timeout in ms"
     default 10000
+    range 100 60000
     depends on CAGENT_ADDONS_NODE_GATEWAY
 
 config CAGENT_ADDONS_MCP_RESPONSE_BUF_SIZE
     int "MCP HTTP response buffer size"
     default 4096
+    range 512 16384
     depends on CAGENT_ADDONS_MCP
+
+config CAGENT_ADDONS_MAX_NODE_TOOLS
+    int "Maximum globally registered Node tools"
+    default 8
+    range 0 32
+    depends on CAGENT_ADDONS_NODE_GATEWAY
+
+config CAGENT_ADDONS_MAX_MCP_TOOLS
+    int "Maximum globally registered MCP tools"
+    default 4
+    range 0 16
+    depends on CAGENT_ADDONS_MCP
+
+config CAGENT_ADDONS_MAX_REMOTE_TOOLS
+    int "Maximum globally registered remote tools"
+    default 12
+    range 1 48
+    depends on CAGENT_ADDONS_NODE_GATEWAY || CAGENT_ADDONS_MCP
+
+config CAGENT_ADDONS_MAX_PUBLIC_NAME_SIZE
+    int "Maximum public tool name length"
+    default 64
+    range 32 128
+
+config CAGENT_ADDONS_MAX_DESCRIPTION_SIZE
+    int "Maximum remote tool description length"
+    default 256
+    range 64 1024
+
+config CAGENT_ADDONS_MAX_SCHEMA_SIZE
+    int "Maximum remote tool input schema length"
+    default 1024
+    range 128 4096
+
+config CAGENT_ADDONS_MAX_RESULT_SIZE
+    int "Maximum remote tool result length"
+    default 4096
+    range 512 16384
 
 endmenu
 

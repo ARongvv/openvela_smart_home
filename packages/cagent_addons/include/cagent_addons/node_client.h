@@ -1,24 +1,69 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/**
- * cagent_addons: node 角色客户端（协议层，不依赖 cAGENT）。
- *
- * 连接 gateway（TCP + WebSocket upgrade），响应 connect.challenge
- * 完成握手注册，将 node.invoke 分发到应用注册的本地命令表。
- * 用于 demos/sensor_node 等无 LLM 的被控设备。
- *
- * 骨架状态：接口待实现。见 docs/cagent-addons-design.md §5.3。
- */
-
+/** Node-role client. This layer does not depend on cAGENT. */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+
+#include "cagent_addons/node_proto.h"
+#include "cagent_addons/transport.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* TODO(P1): caddons 前缀配置结构体（gateway host/port/token）、
- * 命令表项结构体（command + handler）、start/stop API 声明 */
+typedef struct caddons_node_client caddons_node_client_t;
+
+typedef enum {
+    CADDONS_NODE_DISCONNECTED = 0,
+    CADDONS_NODE_CONNECTING,
+    CADDONS_NODE_WS_UP,
+    CADDONS_NODE_CHALLENGED,
+    CADDONS_NODE_REGISTERED,
+    CADDONS_NODE_STOPPING,
+} caddons_node_client_state_t;
+
+typedef int (*caddons_node_command_fn)(const char *arguments_json,
+                                       char *result_json,
+                                       size_t result_size,
+                                       void *user_data);
+
+typedef struct {
+    caddons_node_command_t metadata;
+    caddons_node_command_fn execute;
+    void *user_data;
+} caddons_node_command_entry_t;
+
+typedef void (*caddons_node_state_fn)(caddons_node_client_state_t state,
+                                      int reason,
+                                      void *user_data);
+
+typedef struct {
+    caddons_transport_t *transport;
+    const char *endpoint; /* ws://host:port/path; plain WS in this release. */
+    const char *auth_token; /* Runtime secret; never log or store in defaults. */
+    const char *node_id;
+    const char *display_name;
+    const char *platform;
+    const char *device_family;
+    const char *version;
+    const caddons_node_command_entry_t *commands;
+    size_t command_count;
+    uint32_t reconnect_min_ms;
+    uint32_t reconnect_max_ms;
+    uint32_t keepalive_ms;
+    caddons_node_state_fn state_fn;
+    void *state_user_data;
+} caddons_node_client_config_t;
+
+caddons_node_client_t *caddons_node_client_create(
+    const caddons_node_client_config_t *config);
+int caddons_node_client_start(caddons_node_client_t *client);
+int caddons_node_client_stop(caddons_node_client_t *client);
+void caddons_node_client_destroy(caddons_node_client_t *client);
+caddons_node_client_state_t caddons_node_client_state(
+    const caddons_node_client_t *client);
 
 #ifdef __cplusplus
 }

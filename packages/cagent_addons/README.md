@@ -10,7 +10,7 @@ cagent_addons 是 cAGENT 嵌入式 Agent 核心库的**可选扩展包**，提�
   MCP gateway（`scripts/mcp_gateway.py`）接入第三方 MCP 服务（如高德地图），
   外部工具以 `mcp_<server>_<tool>` 命名空间注册进 cAGENT。
 
-设计方案见 `openvela_smarthome/docs/cagent-addons-design.md`；
+设计方案见 `openvela_smarthome/docs/cagent-addons-design-rev2.md`；
 内核缺口论证见 `packages/cAGENT/docs/capability-gap.md`。
 
 ## 分层与依赖纪律
@@ -33,6 +33,8 @@ src/mcp/    MCP RPC client（depend CAGENT）
 packages/cagent_addons/
 ├── Kconfig / Make.defs / Makefile / CMakeLists.txt
 ├── include/cagent_addons/
+│   ├── errors.h / limits.h
+│   ├── transport.h / ws_frame.h
 │   ├── node_proto.h      # 帧编解码（纯协议，无平台依赖）
 │   ├── node_client.h     # node 角色：连接 gateway、响应 invoke
 │   ├── node_gateway.h    # gateway 角色（depend CAGENT）
@@ -82,8 +84,14 @@ ctest --test-dir build-host
 
 ## 状态
 
-当前为**目录骨架**（2026-08-04）：构建文件与模块划分已定，
-源文件为占位 stub，实现按 `cagent-addons-design.md` §12 分期进行：
+实施已于 2026-08-05 开始，按
+`cagent-addons-design-rev2.md` §12 分期进行：
+
+- 步骤 0：公共错误码、资源上限、transport ownership、Node API 和
+  ai_agent protocol-3 golden frames 已冻结；
+- 步骤 1：有界 WS frame/upgrade 与 Node evt/req/res/connect codec 已实现，
+  host 单元测试已接入；
+- transport socket、Node client/gateway、动态 glue 与 MCP bridge 仍待后续步骤实现。
 
 - P1 协议层 + node demo（`src/node/` + `demos/sensor_node`）
 - P2 gateway + glue（任务 B 完成）

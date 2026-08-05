@@ -1,4 +1,9 @@
-# cagent_addons 技术方案：多设备协作与 MCP 协议扩展
+# cagent\_addons 技术方案：多设备协作与 MCP 协议扩展
+
+> **已被修订：**本文是 v1 历史设计，仅用于理解演进背景，不再作为实现依据。
+> 当前设计事实来源是 [`docs/cagent-addons-design-rev2.md`](cagent-addons-design-rev2.md)：
+> Node 以 WS/OpenClaw 为主传输、远程工具全量动态注册、MCP 使用 host sidecar + 设备端
+> 最小 RPC，本地 9 个工具保持细粒度，provider 延后评估。
 
 本文档是复赛任务 **B（多设备协作，OpenClaw Node 协议）** 与 **C（MCP 协议扩展）**
 的实施方案，定义新包 `packages/cagent_addons/` 的架构、协议、API 与分期计划。
@@ -10,7 +15,7 @@
 
 ## 1. 目标
 
-1. **任务 B**：smart_home 作为家庭中控（gateway 角色），至少一台独立设备作为
+1. **任务 B**：smart\_home 作为家庭中控（gateway 角色），至少一台独立设备作为
    node 角色接入，node 暴露的工具以命名空间形式出现在 cAGENT 工具表中，LLM
    可跨设备调用（赛题示例：音箱读取温湿度节点数据后控制风扇）。
 2. **任务 C**：通过主机侧 MCP Gateway 接入第三方服务（首期高德地图），外部
@@ -37,8 +42,8 @@ scripts/                 主机侧辅助：mcp_gateway.py、mock_node.py
    内部实现；`agent_tool_fn` 的 `user_data` 携带链路上下文。
 3. **协议帧格式对齐 openvela 官方实现**（`packages/ai_agent/src/node/`，即
    赛题所称 OpenClaw Node 协议），保证语义兼容、文档可引述；代码为参考其
-   协议的最小化重写，不整体移植（官方实现耦合 message_bus / config_store /
-   ai_agent 私有 tool_registry）。
+   协议的最小化重写，不整体移植（官方实现耦合 message\_bus / config\_store /
+   ai\_agent 私有 tool\_registry）。
 4. 遵循 cAGENT 资源纪律：固定上限表 + Kconfig profile，无界内存增长不允许。
 5. JSON 编解码使用 openvela 已有的 cJSON（`apps/netutils/cjson`），不自造。
 
@@ -46,7 +51,7 @@ scripts/                 主机侧辅助：mcp_gateway.py、mock_node.py
 
 官方把远程工具命名为 `node.<node_id>.<command>`（含点号）。OpenAI-compatible
 后端（DeepSeek 等）要求工具名匹配 `^[a-zA-Z0-9_-]{1,64}$`，点号存在被后端
-拒绝的风险。因此 cagent_addons 注册到 cAGENT 的工具名使用**下划线**：
+拒绝的风险。因此 cagent\_addons 注册到 cAGENT 的工具名使用**下划线**：
 
 ```text
 node_<node_id>_<command>      例如 node_sensor01_get_temperature
@@ -54,7 +59,7 @@ mcp_<server_id>_<tool>        例如 mcp_amap_maps_weather
 ```
 
 这只影响 LLM 可见的工具名；线上协议帧（`command` 字段）与官方完全一致，
-因此仍可与官方 gateway/node 互通。node_id 与 command 在接入时按
+因此仍可与官方 gateway/node 互通。node\_id 与 command 在接入时按
 `[a-zA-Z0-9_-]` 清洗（同官方 `sanitize_tool_name_part()` 逻辑），且
 `node_<id>_<cmd>` 总长限制在 64 字符内。
 
@@ -119,22 +124,22 @@ packages/cagent_addons/
 
 Kconfig 选项（裁剪边界即编译边界）：
 
-| 选项 | 依赖 | 用途 |
-|------|------|------|
-| `CAGENT_ADDONS` | — | 包总开关 |
-| `CAGENT_ADDONS_NODE` | CAGENT_ADDONS | node 协议层（ws 帧 + 帧编解码），**不依赖 CAGENT** |
-| `CAGENT_ADDONS_NODE_CLIENT` | CAGENT_ADDONS_NODE | node 角色（sensor_node 使用） |
-| `CAGENT_ADDONS_NODE_GATEWAY` | CAGENT_ADDONS_NODE + CAGENT | gateway 角色（smart_home 使用） |
-| `CAGENT_ADDONS_MCP` | CAGENT_ADDONS + CAGENT | MCP 桥接 |
-| `CAGENT_ADDONS_MAX_NODES` | — | 节点表容量，默认 4 |
-| `CAGENT_ADDONS_MAX_NODE_COMMANDS` | — | 每节点命令数，默认 8 |
-| `CAGENT_ADDONS_RECV_BUF_SIZE` | — | 单帧接收缓冲，默认 4096 |
-| `CAGENT_ADDONS_MAX_PENDING` | — | gateway 并发 invoke 数，默认 4 |
-| `CAGENT_ADDONS_INVOKE_TIMEOUT_MS` | — | invoke 超时，默认 10000 |
+| 选项                                | 依赖                            | 用途                                   |
+| --------------------------------- | ----------------------------- | ------------------------------------ |
+| `CAGENT_ADDONS`                   | —                             | 包总开关                                 |
+| `CAGENT_ADDONS_NODE`              | CAGENT\_ADDONS                | node 协议层（ws 帧 + 帧编解码），**不依赖 CAGENT** |
+| `CAGENT_ADDONS_NODE_CLIENT`       | CAGENT\_ADDONS\_NODE          | node 角色（sensor\_node 使用）             |
+| `CAGENT_ADDONS_NODE_GATEWAY`      | CAGENT\_ADDONS\_NODE + CAGENT | gateway 角色（smart\_home 使用）           |
+| `CAGENT_ADDONS_MCP`               | CAGENT\_ADDONS + CAGENT       | MCP 桥接                               |
+| `CAGENT_ADDONS_MAX_NODES`         | —                             | 节点表容量，默认 4                           |
+| `CAGENT_ADDONS_MAX_NODE_COMMANDS` | —                             | 每节点命令数，默认 8                          |
+| `CAGENT_ADDONS_RECV_BUF_SIZE`     | —                             | 单帧接收缓冲，默认 4096                       |
+| `CAGENT_ADDONS_MAX_PENDING`       | —                             | gateway 并发 invoke 数，默认 4             |
+| `CAGENT_ADDONS_INVOKE_TIMEOUT_MS` | —                             | invoke 超时，默认 10000                   |
 
 接入方式照 cAGENT 现有模式：软链接 `packages/cagent_addons` 到 openvela
-`packages/`，在两套 defconfig（goldfish-smart_home、esp32s3-box-3/smart_home）
-中打开对应选项；sensor_node 使用独立 defconfig，只开 `CAGENT_ADDONS_NODE_CLIENT`。
+`packages/`，在两套 defconfig（goldfish-smart\_home、esp32s3-box-3/smart\_home）
+中打开对应选项；sensor\_node 使用独立 defconfig，只开 `CAGENT_ADDONS_NODE_CLIENT`。
 
 ## 5. 协议层设计（任务 B）
 
@@ -221,7 +226,7 @@ void caddons_node_client_stop(void);
 handler 返回 JSON 字符串，协议层包装为 `payloadJSON`；返回负值则包装为
 `error{code:"COMMAND_ERROR"}`。
 
-### 5.4 gateway 角色（smart_home 侧）
+### 5.4 gateway 角色（smart\_home 侧）
 
 ```c
 typedef struct {
@@ -237,7 +242,7 @@ int  caddons_node_gateway_active_count(void);
 ```
 
 节点上线/掉线时，gateway 调用粘合层完成工具注册/注销（见第 6 节），并通过
-cAGENT event callback 通知 smart_home UI 刷新（LVGL Panel 显示节点在线状态）。
+cAGENT event callback 通知 smart\_home UI 刷新（LVGL Panel 显示节点在线状态）。
 
 ## 6. 粘合层设计（B/C 共享）
 
@@ -247,7 +252,7 @@ cAGENT event callback 通知 smart_home UI 刷新（LVGL Panel 显示节点在�
    `execute(ctx, args_json, out, out_size)` 接口）；
 2. 向 cAGENT 动态注册/注销工具，`user_data` 指向路由表项；
 3. 结果归一化为 cAGENT 工具 JSON 契约；
-4. 统一超时、并发上限与审计日志（trace_id、工具名、耗时、结果摘要）。
+4. 统一超时、并发上限与审计日志（trace\_id、工具名、耗时、结果摘要）。
 
 ### 6.2 结果归一化
 
@@ -264,7 +269,7 @@ cAGENT event callback 通知 smart_home UI 刷新（LVGL Panel 显示节点在�
 
 ### 6.3 容量预算
 
-- `CONFIG_CAGENT_MAX_TOOLS`：smart_home 两套 defconfig 从 16 提升到 **24**
+- `CONFIG_CAGENT_MAX_TOOLS`：smart\_home 两套 defconfig 从 16 提升到 **24**
   （9 本地 + ≤8 node 工具 + ≤4 MCP 工具 + 余量）；glue 注册前检查余量，
   满则拒绝并日志告警，绝不溢出注册表。
 - 每个 node 工具的 `input_schema_json` 使用保守的通用 schema
@@ -334,7 +339,7 @@ int  caddons_mcp_refresh(void);                          /* 重新拉取清单 *
 - 设备端**不存任何第三方凭据**；高德 API key 只存在于主机 gateway 的
   环境变量中。
 - gateway 不可达时 `caddons_mcp_start()` 退化为 0 个 mcp 工具并日志提示，
-  smart_home 其余功能不受影响（与 WiFi 失败继续运行的策略一致）。
+  smart\_home 其余功能不受影响（与 WiFi 失败继续运行的策略一致）。
 
 ### 7.4 主机 gateway 配置
 
@@ -355,29 +360,29 @@ allowlist 之外的 MCP 工具不进入 `/v1/tools` 清单，设备端永远看�
 
 ## 8. 应用集成
 
-### 8.1 demos/sensor_node（新增）
+### 8.1 demos/sensor\_node（新增）
 
 最小 node 角色 demo，证明"至少 2 台设备"：
 
 - 平台：QEMU goldfish-arm64 独立 defconfig（也可编译到第二块 BOX-3）；
 - 链接：`CAGENT_ADDONS_NODE + NODE_CLIENT`，**不链接 cAGENT**；
-- 本地命令表（虚拟传感器/执行器，与 smart_home 的虚拟设备层同一风格）：
+- 本地命令表（虚拟传感器/执行器，与 smart\_home 的虚拟设备层同一风格）：
   `get_temperature`、`get_humidity`、`get_light_level`、`set_fan`（开关+档位）；
 - NSH 命令：`sensor_node <gateway_ip> [port]` 启动连接。
 
 另提供 `scripts/mock_node.py`：主机 Python 实现的同一协议 node，用于开发
 联调（无需第二个模拟器），同时作为"协议兼容第三方实现"的证据。
 
-### 8.2 demos/smart_home 改动点
+### 8.2 demos/smart\_home 改动点
 
-| 位置 | 改动 |
-|------|------|
-| `src/agent/smart_home_agent.c` | 装配时按 Kconfig 启动 gateway / mcp 模块 |
-| `src/tools/` | 不改动本地 9 工具；远程工具由 glue 动态注册 |
-| policy callback | 增加远程工具规则：node/mcp 工具默认可用，控制类（如 `set_fan`）走与控制类本地工具相同的分组开关 |
-| `src/ui/` Console | 事件时间线区分本地/远程工具调用（source 字段） |
-| `src/ui/lvgl/` | Settings 页工具开关列表动态纳入远程工具；Panel 页显示在线节点数 |
-| `res/skills/` | 新增/更新 Skill：跨设备场景策略（如"温度高于阈值时开风扇"），明确 remote 工具使用规则 |
+| 位置                             | 改动                                                        |
+| ------------------------------ | --------------------------------------------------------- |
+| `src/agent/smart_home_agent.c` | 装配时按 Kconfig 启动 gateway / mcp 模块                          |
+| `src/tools/`                   | 不改动本地 9 工具；远程工具由 glue 动态注册                                |
+| policy callback                | 增加远程工具规则：node/mcp 工具默认可用，控制类（如 `set_fan`）走与控制类本地工具相同的分组开关 |
+| `src/ui/` Console              | 事件时间线区分本地/远程工具调用（source 字段）                               |
+| `src/ui/lvgl/`                 | Settings 页工具开关列表动态纳入远程工具；Panel 页显示在线节点数                   |
+| `res/skills/`                  | 新增/更新 Skill：跨设备场景策略（如"温度高于阈值时开风扇"），明确 remote 工具使用规则       |
 
 `smart_home_state_t` 并发边界不变：node gateway 的接收线程不直接碰业务
 状态，invoke 结果经 cAGENT 工具回调返回；UI 所需的节点状态经
@@ -399,16 +404,16 @@ allowlist 之外的 MCP 工具不进入 `/v1/tools` 清单，设备端永远看�
 
 ## 9. 资源预算（ESP32-S3-BOX-3 目标）
 
-| 项 | 预算 | 说明 |
-|----|------|------|
-| gateway 接收线程 | 8KB 栈 × (1 listen + ≤4 连接) | 复用现有网络线程模型 |
-| 单帧接收缓冲 | 4KB | 智能家居指令远小于此 |
-| 节点表 + pending 表 | < 2KB 静态 | 4 节点 × 8 命令 |
-| 工具 schema 增量 | ~200B × ≤12 远程工具 | CAGENT_MAX_TOOLS=24 配套 |
-| mcp 模块 | 4KB 响应缓冲 + 6KB 栈 | HTTP 短连接，无常驻线程 |
-| Flash 增量 | 估计 < 40KB | ws + 协议 + glue + mcp + cJSON |
+| 项               | 预算                         | 说明                           |
+| --------------- | -------------------------- | ---------------------------- |
+| gateway 接收线程    | 8KB 栈 × (1 listen + ≤4 连接) | 复用现有网络线程模型                   |
+| 单帧接收缓冲          | 4KB                        | 智能家居指令远小于此                   |
+| 节点表 + pending 表 | < 2KB 静态                   | 4 节点 × 8 命令                  |
+| 工具 schema 增量    | \~200B × ≤12 远程工具          | CAGENT\_MAX\_TOOLS=24 配套     |
+| mcp 模块          | 4KB 响应缓冲 + 6KB 栈           | HTTP 短连接，无常驻线程               |
+| Flash 增量        | 估计 < 40KB                  | ws + 协议 + glue + mcp + cJSON |
 
-sensor_node（纯协议层）：目标总增量 < 24KB Flash、< 20KB RAM，可在无 PSRAM
+sensor\_node（纯协议层）：目标总增量 < 24KB Flash、< 20KB RAM，可在无 PSRAM
 配置上运行。
 
 ## 10. 安全模型
@@ -425,26 +430,26 @@ sensor_node（纯协议层）：目标总增量 < 24KB Flash、< 20KB RAM，可�
 
 ## 11. 验收用例
 
-| 用例 | 预期 |
-|------|------|
-| sensor_node 上线 | smart_home 日志出现节点注册；`node_sensor01_*` 工具对 LLM 可见 |
-| 跨设备调用 | "温度高开风扇"剧本完整走通，Console/LVGL 显示远程调用链 |
-| node 掉线 | 其工具从 schema 消失；进行中的 invoke 立即失败（非等满超时） |
-| node 重连 | 同名工具重新注册，无重复项、无泄漏 |
-| 错误 token | 拒绝注册并关闭连接，日志记录 |
-| 远程调用超时 | 10s 返回 `invoke_timeout`，LLM 收到结构化错误并可降级回答 |
-| MCP 天气查询 | "北京天气"走通 mcp_amap_maps_weather，结果含 source 标记 |
-| gateway 不可达 | smart_home 正常启动，无 mcp 工具，其余功能不受影响 |
-| 未 allowlist 的 MCP 工具 | 不出现在设备工具表 |
-| 禁用某远程工具 | schema 不含该工具；旧调用被 guard 拒绝 |
+| 用例                   | 预期                                                |
+| -------------------- | ------------------------------------------------- |
+| sensor\_node 上线      | smart\_home 日志出现节点注册；`node_sensor01_*` 工具对 LLM 可见 |
+| 跨设备调用                | "温度高开风扇"剧本完整走通，Console/LVGL 显示远程调用链               |
+| node 掉线              | 其工具从 schema 消失；进行中的 invoke 立即失败（非等满超时）            |
+| node 重连              | 同名工具重新注册，无重复项、无泄漏                                 |
+| 错误 token             | 拒绝注册并关闭连接，日志记录                                    |
+| 远程调用超时               | 10s 返回 `invoke_timeout`，LLM 收到结构化错误并可降级回答         |
+| MCP 天气查询             | "北京天气"走通 mcp\_amap\_maps\_weather，结果含 source 标记   |
+| gateway 不可达          | smart\_home 正常启动，无 mcp 工具，其余功能不受影响                |
+| 未 allowlist 的 MCP 工具 | 不出现在设备工具表                                         |
+| 禁用某远程工具              | schema 不含该工具；旧调用被 guard 拒绝                        |
 
 ## 12. 分期实施
 
-- **P1 协议层 + node demo**：ws 帧、协议编解码、node_client、sensor_node
-  app、mock_node.py；主机 loopback 互通测试。
-- **P2 gateway + glue（任务 B 完成）**：node_gateway、remote_tool 粘合、
-  smart_home 集成、QEMU 双实例/host 混合拓扑、跨设备剧本、验收用例 1-6。
-- **P3 MCP 桥（任务 C 完成）**：mcp_gateway.py（高德）、设备端 mcp 模块、
+- **P1 协议层 + node demo**：ws 帧、协议编解码、node\_client、sensor\_node
+  app、mock\_node.py；主机 loopback 互通测试。
+- **P2 gateway + glue（任务 B 完成）**：node\_gateway、remote\_tool 粘合、
+  smart\_home 集成、QEMU 双实例/host 混合拓扑、跨设备剧本、验收用例 1-6。
+- **P3 MCP 桥（任务 C 完成）**：mcp\_gateway.py（高德）、设备端 mcp 模块、
   验收用例 7-9；文档与演示录制。
 - **P4 真机与打磨**：BOX-3 双机或 BOX-3+QEMU 演示、LVGL 节点状态展示、
   复赛增量文档定稿。
@@ -459,7 +464,7 @@ P2 的 glue 稳定后 P3 主要是主机侧工作。
 2. 不实现 node 间 P2P 直连、不实现 `chat.forward` 消息通道。
 3. 首期不做 wss/TLS、不做跨家庭联邦与多用户授权。
 4. 不把 MCP 当作设备实时总线；设备控制仍走 node 链路或本地工具。
-5. sensor_node 不接真实传感器驱动（沿用虚拟数据，真传感器是后续优化项）。
+5. sensor\_node 不接真实传感器驱动（沿用虚拟数据，真传感器是后续优化项）。
 
 ## 14. 参考资料
 

@@ -1,25 +1,55 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/**
- * cagent_addons: gateway 角色（粘合层，依赖 cAGENT public API）。
- *
- * 监听并接受 node 连接，鉴权（共享 token）后把 node 上报的
- * commands 注册为 agent 远程工具（node_<id>_<command>），
- * invoke 经 pending 表关联结果；node 掉线时注销其全部工具。
- *
- * 骨架状态：接口待实现。见 docs/cagent-addons-design.md §5.4。
- */
-
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "cagent_addons/remote_tool.h"
+#include "cagent_addons/transport.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* TODO(P2): 配置结构体（listen_port/auth_token/agent）、
- * start/stop/list/active_count API 声明 */
+typedef struct caddons_node_gateway caddons_node_gateway_t;
+
+typedef struct {
+    char node_id[CAGENT_ADDONS_NODE_ID_SIZE + 1];
+    char display_name[CAGENT_ADDONS_MAX_DESCRIPTION_SIZE + 1];
+    char platform[32];
+    char device_family[32];
+    uint64_t connection_gen;
+    size_t command_count;
+    bool online;
+} caddons_node_info_t;
+
+typedef void (*caddons_node_catalog_fn)(void *user_data);
+
+typedef struct {
+    caddons_transport_t *transport;
+    caddons_remote_catalog_t *catalog;
+    const char *bind_host;
+    uint16_t listen_port;
+    const char *ws_path;
+    const char *auth_token;
+    size_t max_nodes;
+    size_t max_pending;
+    uint32_t invoke_timeout_ms;
+    caddons_node_catalog_fn catalog_changed_fn;
+    void *catalog_changed_user_data;
+} caddons_node_gateway_config_t;
+
+caddons_node_gateway_t *caddons_node_gateway_create(
+    const caddons_node_gateway_config_t *config);
+int caddons_node_gateway_start(caddons_node_gateway_t *gateway);
+int caddons_node_gateway_stop(caddons_node_gateway_t *gateway);
+void caddons_node_gateway_destroy(caddons_node_gateway_t *gateway);
+size_t caddons_node_gateway_list(const caddons_node_gateway_t *gateway,
+                                 caddons_node_info_t *nodes,
+                                 size_t capacity);
+size_t caddons_node_gateway_active_count(
+    const caddons_node_gateway_t *gateway);
 
 #ifdef __cplusplus
 }

@@ -13,7 +13,14 @@ cmake_minimum_required(VERSION 3.13)
 
 if(COMMAND nuttx_add_library)
     if(CONFIG_CAGENT_ADDONS)
-        set(CADDONS_SOURCES)
+        set(CADDONS_SOURCES src/common/errors.c)
+
+        target_compile_definitions(nuttx INTERFACE
+            CAGENT_ADDONS_MAX_PUBLIC_NAME_SIZE=${CONFIG_CAGENT_ADDONS_MAX_PUBLIC_NAME_SIZE}
+            CAGENT_ADDONS_MAX_DESCRIPTION_SIZE=${CONFIG_CAGENT_ADDONS_MAX_DESCRIPTION_SIZE}
+            CAGENT_ADDONS_MAX_SCHEMA_SIZE=${CONFIG_CAGENT_ADDONS_MAX_SCHEMA_SIZE}
+            CAGENT_ADDONS_MAX_RESULT_SIZE=${CONFIG_CAGENT_ADDONS_MAX_RESULT_SIZE}
+        )
 
         # Protocol layer: no CAGENT dependency
         if(CONFIG_CAGENT_ADDONS_NODE)
@@ -41,6 +48,8 @@ if(COMMAND nuttx_add_library)
                 CAGENT_ADDONS_MAX_NODES=${CONFIG_CAGENT_ADDONS_MAX_NODES}
                 CAGENT_ADDONS_MAX_PENDING=${CONFIG_CAGENT_ADDONS_MAX_PENDING}
                 CAGENT_ADDONS_INVOKE_TIMEOUT_MS=${CONFIG_CAGENT_ADDONS_INVOKE_TIMEOUT_MS}
+                CAGENT_ADDONS_MAX_NODE_TOOLS=${CONFIG_CAGENT_ADDONS_MAX_NODE_TOOLS}
+                CAGENT_ADDONS_MAX_REMOTE_TOOLS=${CONFIG_CAGENT_ADDONS_MAX_REMOTE_TOOLS}
             )
         endif()
 
@@ -48,6 +57,8 @@ if(COMMAND nuttx_add_library)
             list(APPEND CADDONS_SOURCES src/mcp/mcp_bridge.c)
             target_compile_definitions(nuttx INTERFACE
                 CAGENT_ADDONS_MCP_RESPONSE_BUF_SIZE=${CONFIG_CAGENT_ADDONS_MCP_RESPONSE_BUF_SIZE}
+                CAGENT_ADDONS_MAX_MCP_TOOLS=${CONFIG_CAGENT_ADDONS_MAX_MCP_TOOLS}
+                CAGENT_ADDONS_MAX_REMOTE_TOOLS=${CONFIG_CAGENT_ADDONS_MAX_REMOTE_TOOLS}
             )
         endif()
 
@@ -77,8 +88,10 @@ option(CADDONS_BUILD_TESTS "Build host-side unit tests" OFF)
 
 set(CADDONS_MAX_NODE_COMMANDS 8 CACHE STRING "Maximum commands per node")
 set(CADDONS_RECV_BUF_SIZE 4096 CACHE STRING "Single frame receive buffer size")
+set(CADDONS_CJSON_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../apps/netutils/cjson/cJSON"
+    CACHE PATH "Directory containing cJSON.c and cJSON.h")
 
-set(CADDONS_SOURCES)
+set(CADDONS_SOURCES src/common/errors.c)
 
 if(CADDONS_NODE)
     list(APPEND CADDONS_SOURCES
@@ -92,6 +105,16 @@ if(CADDONS_NODE_CLIENT)
 endif()
 
 add_library(cagent_addons STATIC ${CADDONS_SOURCES})
+
+if(CADDONS_NODE)
+    if(NOT EXISTS "${CADDONS_CJSON_DIR}/cJSON.c" OR
+       NOT EXISTS "${CADDONS_CJSON_DIR}/cJSON.h")
+        message(FATAL_ERROR "cJSON not found; set CADDONS_CJSON_DIR")
+    endif()
+    target_sources(cagent_addons PRIVATE "${CADDONS_CJSON_DIR}/cJSON.c")
+    target_include_directories(cagent_addons PRIVATE "${CADDONS_CJSON_DIR}")
+    target_link_libraries(cagent_addons PUBLIC m)
+endif()
 
 target_include_directories(cagent_addons
     PUBLIC

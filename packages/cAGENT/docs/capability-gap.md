@@ -1,7 +1,8 @@
 # cAGENT 能力盘点与缺口分析
 
 > 状态：基于 `packages/cAGENT/` 当前源码（2026-08-04）核实的快照；
-> 2026-08-04 按任务 B/C 方案评审结论修订论证部分（3.1/3.4/3.6/3.7、四、五），
+> 2026-08-05 按 `cagent-addons-design-rev2.md` 再次对齐：任务 B/C 的 P1-P3
+> 不需要修改 cAGENT core；工具枚举/schema/按名执行 API 改列为未来候选能力。
 > 事实盘点（二、三的现状描述）未变。
 > 文档目的：作为任务 B（多设备协作）与任务 C（MCP 协议扩展）开发的依据，
 > 明确"内核已有能力""内核缺口""协议层该放哪"。
@@ -9,27 +10,24 @@
 > 维护原则：`include/`、`src/`、`Kconfig` 为事实来源；本文件的"已具备"
 > 与"缺口"描述均可在源码中验证，不把 architecture.md 中"目标职责"当作已实现。
 >
-> 配套文档：`openvela_smarthome/docs/cagent-addons-design.md`（B/C 实施方案，
+> 配套文档：`openvela_smarthome/docs/cagent-addons-design-rev2.md`（B/C 当前实施方案，
 > 本文件中的"addons 包"即该方案定义的 `packages/cagent_addons/`）。
 
 ## 一、结论摘要
 
 - **cAGENT 的推理内核骨架是完整且清晰的**：同步 ReAct loop、工具/Skill/context/session
   注册、模型 provider 抽象、runtime 抽象、事件/策略回调、资源上限与超时控制均已落地。
-- **任务 B/C 的最小路径不需要内核改动**：按 `cagent-addons-design.md`，
+- **任务 B/C 的当前路径不需要内核改动**：按 `cagent-addons-design-rev2.md`，
   sensor_node 是 cAGENT-less 的（自带命令表分发 invoke），gateway 侧使用已有的
-  `agent_register_tool_simple()` / `agent_unregister_tool()` 动态注册远程工具。
-- **内核仍值得补 2 个公共 API（3.1），但理由要写对**：
-  1. MCP server 模式（`mcp-extension-plan.md` §2.1 第 2 条，项目已批准范围）
-     暴露 `tools/list` 需要枚举/schema，执行外部调用需要按名执行；
-  2. smart_home LVGL 设置页需要从静态工具表改为动态枚举（远程工具是运行时注册的）；
-  3. 未来"每台设备都是 agent"的拓扑（node 也跑 cAGENT）。
-  补它们是修缺口，不破坏定位；execute_by_name 必须附带安全条件（见 3.1）。
+  `agent_register_tool()` / `agent_unregister_tool()` 全量动态注册远程工具。mutation 由
+  smart_home agent worker 串行化，远程工具 UI 目录由 glue catalog 提供。
+- **工具枚举/schema/按名执行仍是有价值的未来公共 API（3.1）**，适用于 MCP exporter、
+  通用 registry UI 或 agent-on-node，但不是任务 B/C 的前置条件，不在 P1-P3 修改。
 - **运行时服务能力（按设计应放在内核之外）**：异步/步进 loop、长期记忆、持久化、
   工具并行、WebSocket transport、协议接入（node/mcp）。
   这些是"接入层/生态层"的职责，放入内核会违反 architecture.md 边界。
-- **任务 B/C 的正确落点**：协议层（WS / OpenClaw node / MCP RPC）放内核之外的
-  `cagent_addons` 包，依赖 cAGENT 公共 API；内核仅 3.1 的 2 个公共 API，
+- **任务 B/C 的正确落点**：协议层（WS / OpenClaw node / MCP RPC）与远程工具 catalog
+  放内核之外的 `cagent_addons` 包，依赖 cAGENT 现有公共 API；本期内核零改动，
   内核 WS 钩子已否决（见 3.7）。
 
 ## 二、已具备的功能
@@ -98,14 +96,14 @@
 - **对任务 B/C 最小路径不是硬前提**：sensor_node（node 角色）按设计不链接
   cAGENT，用自带命令表（函数指针）分发 `node.invoke`；gateway 侧用已有的
   注册/注销 API 动态挂载远程工具。两个新 API 在 B/C 最小路径上均不出现。
-- **真实需求来源**：
-  1. **MCP server 模式**（`mcp-extension-plan.md` §2.1 第 2 条，已批准范围）：
+- **未来需求来源**：
+  1. **MCP exporter/server 模式**：
      暴露 `tools/list` 需要枚举 + schema；执行外部 `tools/call` 需要按名执行。
-  2. **smart_home 设置页 UI**：当前 `smart_home_agent.c` 的 `g_tool_access_items`
-     是 9 项静态表；远程工具运行时动态注册后，UI 需要管理视角的枚举 API
-     （否则 glue 需自维护清单供 UI 合并，冗余且易分歧）。
+  2. **通用 registry 设置页 UI**：若未来不想由 glue catalog 维护远程工具目录，
+     可以通过公共枚举 API 统一查看全部工具；当前 smart_home 直接合并本地静态表与
+     glue catalog，任务 B/C 不依赖该 API。
   3. 未来 node 设备也运行 cAGENT 的拓扑（收到 invoke 后按名执行本机注册工具）。
-- **补法（修缺口，不破坏定位）**：新增公共 API，放 `tools.h`：
+- **未来补法（单独设计，不纳入任务 B/C）**：新增公共 API，放 `tools.h`：
   ```c
   /* 管理视角：枚举全部工具（含禁用），供 UI/审计 */
   int agent_tool_count(const agent_t *agent);
@@ -174,15 +172,16 @@
 - **裁决**：测试作为 **cagent_addons 的交付物**补齐，core 不动。
   cagent_addons 协议层按设计不依赖 NuttX/cAGENT 头文件，可用主机 gcc 直接构建：
   ws 帧编解码、握手状态机、invoke 超时、掉线唤醒 pending 等单元/集成测试
-  （mock echo server）。反过来，"能在主机上跑测试"也是协议层平台无关性
-  的检验标准。
+  （golden frames + mock gateway）。glue 层则链接 cAGENT standalone 静态库，
+  使用真实 registry/guard/schema 和 mock model 测 catalog mutation、inflight 引用与
+  浅拷贝生命周期。反过来，"能在主机上跑测试"也是分层边界的检验标准。
 
 ### 3.7 Runtime 无 WebSocket / 流式 transport【任务 B/C 直接相关】
 
 - **现状**：`agent_runtime_t` 只有一次性 `http_post`（支持任意 method，
   但为"请求-响应"模型）；无 WS 握手/帧、无 SSE 流式读取。
 - **关键事实：设备端不存在 SSE/流式需求**。MCP 按 sidecar 架构
-  （`cagent-addons-design.md` §7），Streamable HTTP / SSE 止于主机 gateway，
+  （`cagent-addons-design-rev2.md` §四），Streamable HTTP / SSE 止于主机 gateway，
   设备只看到 plain HTTP POST 的请求-响应。本缺口因此收缩为"WS 长连接"一项。
 - **裁决**：WS 帧层落在 cagent_addons 协议层（自带 socket 实现），
   **内核 WS 钩子已否决**——内核保持零 transport 绑定。
@@ -204,21 +203,23 @@
 
 | 缺口                  | 任务 B（OpenClaw Node）            | 任务 C（MCP 扩展）             | 落点                      |
 | ------------------- | ------------------------------ | ------------------------ | ----------------------- |
-| 3.1 按名执行 API        | 最小路径不需要；agent-on-node 拓扑才需要   | MCP server 模式执行 tools/call | **内核**（最小改动，附安全条件）      |
-| 3.1 枚举/schema API   | —                              | MCP server 暴露 tools/list；smart_home 设置页动态枚举 | **内核**（最小改动） |
+| 3.1 按名执行 API        | 当前不需要；agent-on-node 拓扑才需要   | 当前不需要；未来 MCP exporter 执行 tools/call | **未来内核候选**（不进入 P1-P3）      |
+| 3.1 枚举/schema API   | 当前不需要                       | 当前由 glue catalog 枚举；未来 exporter 可使用 | **未来内核候选**（不进入 P1-P3） |
 | 3.7 WS transport    | WS 长连接 + 帧 + 心跳                | 设备端无需求（SSE 止于 sidecar）   | **内核外 cagent_addons**（内核钩子已否决） |
 | 3.8 JSON 能力         | 协议消息编解码                        | 协议消息编解码                  | **内核外 cagent_addons**（用 cJSON） |
 | 3.6 测试              | 协议层回归保障                        | 同左                       | **内核外 cagent_addons**（host 侧测试） |
 | 3.5 并行              | 多节点工具可并行（可选）                   | 多 server 工具可并行（可选）       | 后续演进；addon 已按并发设计       |
 | 3.2/3.3/3.4         | 确认/体验/持久化，B/C 演示不受影响           | 同左                       | 内核后续演进                  |
 
-**结论**：任务 B/C 的协议层全部落在内核之外（`cagent_addons`）；内核只补 3.1
-的公共 API（管理视角枚举 + 模型视角 schema 导出 + 按名执行），且
-`execute_by_name` 必须复用完整 policy → guard → handler 执行链。
-这既不破坏"核心是库、不是 daemon、不绑定通道"的定位，
-又让 smart\_home 生态具备多设备与 MCP 能力。
+**结论**：任务 B/C 的协议层、远程工具 catalog 和 UI 枚举全部落在内核之外的
+`cagent_addons`/smart_home glue；P1-P3 不修改 cAGENT。未来若实现 3.1 的公共 API，
+`execute_by_name` 仍必须复用完整 policy → guard → handler 执行链，并以独立设计、测试和
+提交推进，不能反向阻塞当前 Node/MCP 交付。
 
-## 五、内核最小改动清单（任务 B/C 需要）
+## 五、未来内核候选 API（任务 B/C 当前不需要）
+
+以下 API 不进入 cagent_addons P1-P3，只在 MCP exporter、通用 registry UI 或
+agent-on-node 的真实需求出现后重新评审：
 
 1. `include/cagent/tools.h` + `src/tools/tool_registry.c`：
    管理视角枚举 `agent_tool_count()` / `agent_tool_get_info()`
@@ -234,7 +235,6 @@
 4. ~~`runtime.h` 增加 WS 回调钩子~~：**已否决**。WS/熵源由 cagent_addons
    协议层自带（独立 socket + `/dev/urandom`），内核保持零 transport 绑定。
 
-> 说明：1-3 是"把内部已实现的注册表/schema/执行逻辑暴露为公共 API"，
-> 不改语义、不加后台线程、不引入平台依赖，属于修缺口而非扩边界。
-> 配套工作：新增 API 需同步更新 `docs/api_reference.md`、本文件状态，
-> 并在 cagent_addons 的 host 侧测试中覆盖其安全条件（禁用拒绝、policy 生效）。
+> 说明：1-3 是未来可能的“把内部注册表/schema/执行逻辑安全地暴露为公共 API”，
+> 不是当前实施清单。若启动，需同步更新 `docs/api_reference.md`、本文件状态并单独测试
+> 禁用拒绝、policy、生存期、事件和并发条件。
