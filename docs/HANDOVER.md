@@ -48,6 +48,7 @@ openvela_smarthome/
 ├── docs/
 │   ├── cagent-addons-design.md       # 任务 B/C v1 历史设计（页首已标记 superseded）
 │   ├── cagent-addons-design-rev2.md  # ★ 当前事实：WS + 全量远程工具注册 + MCP sidecar
+│   ├── cagent-tool-introspection-group-id-design.md # 工具三维属性 + 只读自省 API（待实现）
 │   ├── mobile-companion-app-design.md # 手机 Companion App 方案（独立于任务 B/C 主链）
 │   ├── multi-device-collaboration-plan.md   # 多设备协作规划（已提交）
 │   ├── mcp-extension-plan.md             # MCP 扩展规划（已与 rev2 对齐）
@@ -110,6 +111,12 @@ openvela_smarthome/
    - P1-P3 使用现有 `agent_register_tool()`/`agent_unregister_tool()`；
    - provider 只在远端工具达到几十个、插件频繁加载或多 Agent 发现时重新评审；
    - MCP server/exporter 与 tool provider 是两个方向，不能混为一谈。
+5. **工具元数据：三个正交维度 + core 只读自省（设计已冻结，代码待实现）**
+   - `group_id`：应用定义的生命周期/来源分组，smart_home 使用 Local/Node/MCP=0/10/20；
+   - `category_id`：应用定义的展示分类，smart_home 使用 Uncategorized/Query/Control/Skill；
+   - `flags`：cAGENT core 通用可见性和风险属性，policy 不从 category 推导权限；
+   - core 只存储/返回 group 和 category，不解释应用数字；实施步骤见
+     `docs/cagent-tool-introspection-group-id-design.md`。
 
 ### 4.2 参考实现（openvela 官方 ai_agent）
 

@@ -234,7 +234,7 @@ agent worker 空闲时
 `agent_unregister_tool()`。注销必须先阻止新调用、等待/取消对应 pending invoke、再释放
 glue 持有的内存。
 
-工具分组使用两个正交维度：
+工具元数据使用三个正交维度：
 
 ```c
 #define CADDONS_TOOL_GROUP_LOCAL  0
@@ -242,14 +242,20 @@ glue 持有的内存。
 #define CADDONS_TOOL_GROUP_MCP    20
 ```
 
-- `agent_tool_t.group_id` 表示**来源**；动态 glue 注册必须使用完整 API，因为
-  `agent_register_tool_simple()` 不接收 `group_id`。
-- smart\_home 的 `QUERY / CONTROL / SKILL` 静态表表示**功能**，继续由应用层维护。
+- `agent_tool_t.group_id` 是应用定义的**生命周期/来源分组**；smart\_home 冻结
+  LOCAL/NODE/MCP=0/10/20。
+- `agent_tool_t.category_id` 是应用定义的**展示分类**；smart\_home 使用
+  UNSPECIFIED/QUERY/CONTROL/SKILL=0/1/2/3，cAGENT core 不解释这些数字。
+- `agent_tool_t.flags` 是 core 通用的**可见性与风险属性**，policy 不能从 category 推导风险。
+- 动态 glue 必须使用完整 API，同时写入 group 和经过本地映射的 category；远端 category
+  只能作为建议，未知值回落为 0。
 - `node_` / `mcp_` 前缀用于日志、审计和快速 policy 匹配，但不是唯一安全边界。
 
-cAGENT core 当前仅存储 `group_id`，不据此分组或授权。Settings 页需要由 glue 提供
-远程工具目录，和本地 `g_tool_access_items` 合并显示；按 group 的 policy 也应通过该目录
-将 tool name 映射到来源、功能和风险，而非假设 core 会自动解释 `group_id`。
+cAGENT core 本期增加 `category_id` 和只读自省 API，但不据 group/category 自动分组或授权。
+Settings 页以 core registry snapshot 为工具定义事实源，再合并 addons catalog 的在线状态、
+route 和 connection generation。policy 使用自省得到的 group + flags 与精确工具规则；
+category 只用于 UI 展示、筛选和排序。详细契约见
+`docs/cagent-tool-introspection-group-id-design.md`。
 
 ### 3.5 Node 工具元数据
 
@@ -660,9 +666,10 @@ online/generation 检查返回 `node_offline`；真正 unregister 等本次 run 
 3. 把 Node、远程工具和结构化 trace 转换为 Console/LVGL 可消费的 view model；
 4. 按应用退出顺序先停止新调用，再停止网络线程，最后注销工具和销毁 agent。
 
-现有 9 个本地工具保持当前颗粒度和名称；`group_id=0` 的默认值已经满足 LOCAL 来源，
-不需要为了分组重写全部 handler。Settings 页将本地静态 access 表与 glue catalog 合并，
-但 policy 仍按精确 tool name/catalog metadata 判断，不能只依赖 group\_id。
+现有 9 个本地工具保持当前颗粒度、名称、handler 和 schema；`group_id=0` 表示 LOCAL。为了
+让 core 自省直接返回展示分类，注册入口改用完整 `agent_tool_t` 或 smart\_home 内部 helper，
+显式填写 `category_id`，不合并工具。Settings 页使用 core snapshot 合并 addons catalog，
+但 policy 仍按精确 tool name、group 和 flags 判断，不能依赖 category 或名称前缀授权。
 
 ### 12.7 步骤 5：MCP sidecar 与设备桥
 
@@ -787,7 +794,8 @@ mock gateway 验收直接接 glue。
   worker 发送，远程工具执行由 agent worker 发起，不阻塞 reader；
 - remote catalog 实现 Node/MCP/总量配额、public name 冲突拒绝、descriptor 深拷贝、
   register/unregister mutation、enable/disable、inflight 引用排空及重连替换；
-- 动态注册使用完整 `agent_tool_t`，Node/MCP 的 `group_id` 分别为 10/20；远程结果统一为
+- 动态注册使用完整 `agent_tool_t`，Node/MCP 的 `group_id` 分别为 10/20；本阶段尚未实现
+  `category_id`，后续按工具自省设计补齐并只接受本地映射后的展示分类；远程结果统一为
   `{ok, source, content}` 或结构化 error，且真实传入模型消息；
 - gateway stop 会终止 pending、将节点置为离线并排队注销工具。应用必须在销毁
   gateway/catalog 前由单一 agent worker 应用全部 unregister mutation 并等待调用排空；

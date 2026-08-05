@@ -1,5 +1,9 @@
 # smart_home 工具启用/禁用接入实现方案
 
+> 演进说明：本文前半部分记录已落地的 9 工具静态管理方案。Node/MCP 动态工具接入后的目标
+> 方案以 `docs/cagent-tool-introspection-group-id-design.md` 为准：`group_id` 管应用定义的
+> 生命周期/来源，`category_id` 管应用定义的展示分类，`flags` 管 core 通用风险属性。
+
 ## 目标
 
 在 smart_home 应用层接入 cAGENT 的工具启用/禁用能力，并在 LVGL 设置页提供逐个工具开关，用于展示和验证 Agent 工具权限控制能力。
@@ -9,8 +13,8 @@
 ## 设计原则
 
 1. cAGENT 保持通用框架定位，只提供工具状态查询和启用/禁用能力。
-2. smart_home 负责业务工具分组、显示名称、安全默认值和 LVGL 交互。
-3. LVGL 设置页采用静态工具表生成开关，避免运行时动态分配复杂权限模型。
+2. smart_home 负责来源/展示数字的应用语义、显示名称、安全默认值和 LVGL 交互。
+3. 已落地阶段由静态工具表生成开关；动态工具阶段改为 cAGENT 自省 snapshot 驱动。
 4. 工具状态切换默认对下一轮 Agent 调用生效；Agent 正在运行时不建议切换。
 5. 不引入任意工具名输入框，不把工具权限管理做成复杂用户/角色系统。
 
@@ -57,6 +61,8 @@ int agent_tool_get_flags(const agent_t *agent,
 ```
 
 第一阶段 smart_home 可以通过应用侧静态工具表维护分类信息，cAGENT 只负责真实 enabled 状态。
+动态工具阶段将给 `agent_tool_t` 增加通用 `category_id`，并通过只读 info/list API 返回
+group/category/flags/enabled；core 只存储，不解释应用分类，也不据此授权。
 
 ## smart_home 应用层接口
 
@@ -103,7 +109,7 @@ smart_home 应维护一份静态工具描述表，作为 LVGL 设置页的唯一
 | `cancel_timer` | Cancel Timer | Control | 启用 | 安全模式下可关闭 |
 | `read_skill` | Read Skill | Skill | 启用 | 默认开启，关闭后 Agent 指令扩展能力会下降 |
 
-建议增加本地类型：
+当前实现使用以下本地类型：
 
 ```c
 typedef enum {
@@ -121,6 +127,20 @@ typedef struct {
 ```
 
 该表建议放在 `smart_home_agent.c` 或独立 `smart_home_tool_access.c`。如果后续还要复用到文档/测试，独立文件更清晰。
+
+动态工具阶段将其迁移为展示分类，并为 0 保留“未分类”语义：
+
+```c
+typedef enum {
+    SMART_HOME_TOOL_CATEGORY_UNSPECIFIED = 0,
+    SMART_HOME_TOOL_CATEGORY_QUERY = 1,
+    SMART_HOME_TOOL_CATEGORY_CONTROL = 2,
+    SMART_HOME_TOOL_CATEGORY_SKILL = 3,
+} smart_home_tool_category_t;
+```
+
+本地 9 个工具注册时显式填写 category；Node/MCP 工具只接受 gateway/bridge 经本地映射后的
+category，未知分类写 0。category 只决定 UI 栏目，安全策略始终读取 flags 和精确工具规则。
 
 ## LVGL 设置页交互
 
