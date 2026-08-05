@@ -52,7 +52,7 @@ typedef struct {
     char device_family[32];
     char mode[16];
     char role[16];
-    char auth_token[256];
+    char auth_token[CAGENT_ADDONS_AUTH_TOKEN_MAX_LENGTH + 1];
     size_t command_count;
     caddons_node_command_t commands[CAGENT_ADDONS_MAX_NODE_COMMANDS];
 } caddons_node_connect_t;

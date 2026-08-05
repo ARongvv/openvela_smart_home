@@ -57,7 +57,7 @@ struct caddons_node_gateway {
     caddons_remote_catalog_t *catalog;
     char bind_host[64];
     char ws_path[64];
-    char auth_token[256];
+    char auth_token[CAGENT_ADDONS_AUTH_TOKEN_MAX_LENGTH + 1];
     uint16_t listen_port;
     size_t max_nodes;
     size_t max_pending;

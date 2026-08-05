@@ -864,3 +864,23 @@ smart_home；不得把当前 mock transport 测试结果描述成 OpenClaw 网�
 验证 challenge/connect/invoke 的 golden-frame 兼容性。当前真实 socket 端到端测试使用
 本项目 gateway，能证明实现闭环，但不能替代“第三方语义基准”验收。该项完成后再进入
 smart_home adapter（步骤 4），避免两个新端点仅对彼此兼容。
+
+### 13.5 2026-08-05：sensor_node 内部架构重构完成
+
+在不改变配置 v1、profile、工具名称、schema、返回 JSON 和 OpenClaw 线协议的前提下，
+`sensor_node_main.c` 已从单文件实现拆成五个职责边界：
+
+- `sensor_node_main.c` 只处理命令行、退出信号和进程生命周期；
+- `sensor_node_app.c` 负责配置、模拟设备、工具集、WS transport 与 Node client 的装配和
+  逆序释放，应用对象改为堆分配，避免把全部状态压在 main 线程栈上；
+- `sensor_node_config.c` 独立负责有版本的 JSON 配置读取与校验，并公开纯内存 parse API，
+  使配置边界无需启动 NuttX 或网络即可测试；
+- `sensor_node_device.c` 使用类型化的设备状态、风速和故障目标，后续接真实驱动时不需要
+  修改 JSON/OpenClaw 适配；当前命令由 Node client 串行执行，因此暂不引入互斥锁；
+- `sensor_node_tools.c` 只负责精确 metadata/schema、参数白名单和设备 API 适配，命令模板
+  静态初始化，消除运行时拼装 metadata 时忽略字符串复制错误的风险。
+
+新增独立 host 测试覆盖配置默认值与错误边界、三种 profile、metadata、温度/风扇调用、
+非法参数和故障传播；2 组 sensor_node 测试与 6 组 cagent_addons 回归全部通过。Goldfish
+配置完成增量重编译与最终链接，五个拆分后的源文件均进入固件。这个重构不改变步骤 2
+仍待完成的独立 Python mock gateway 验收项。

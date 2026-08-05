@@ -33,6 +33,32 @@ sensor_node /data/sensor_node.json
 重连请通过停止 gateway、停止 Node 进程或断开网络来测试，避免命令回调自停造成线程
 自等待。
 
+## 代码架构
+
+示例按职责拆成五个小模块，Node/OpenClaw 线协议仍完全由 `cagent_addons` 提供：
+
+| 模块 | 职责 |
+|---|---|
+| `sensor_node_main.c` | 参数、信号和进程生命周期 |
+| `sensor_node_app.c` | 装配配置、设备、工具、transport 和 Node client |
+| `sensor_node_config.c` | 有版本的运行时 JSON 配置及约束校验 |
+| `sensor_node_device.c` | 模拟设备状态和故障注入 |
+| `sensor_node_tools.c` | 精确 schema、JSON 参数与设备 API 的适配 |
+
+这种边界允许把 `sensor_node_device.c` 替换成真实传感器/执行器适配，而不修改
+OpenClaw 注册和连接逻辑。当前 Node client 串行执行命令，设备状态采用单一所有者；
+如果未来加入本地 UI 或其他并发访问者，应在 device 层增加互斥保护。
+
+## Host 单元测试
+
+配置解析、profile/metadata、参数校验、设备状态和故障传播可脱离 NuttX 测试：
+
+```sh
+cmake -S demos/sensor_node/tests -B demos/sensor_node/tests/build
+cmake --build demos/sensor_node/tests/build -j4
+ctest --test-dir demos/sensor_node/tests/build --output-on-failure
+```
+
 ## Goldfish 构建
 
 项目配置位于 `board/goldfish-arm64/configs/sensor_node/defconfig`。按项目工作区接线后：
