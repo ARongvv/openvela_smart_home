@@ -18,15 +18,15 @@ static const char g_system_prompt[] =
 #define SMART_HOME_OPENAI_RESPONSE_BUFFER_MIN 8192u
 
 static const smart_home_tool_access_item_t g_tool_access_items[] = {
-    {"get_home_status", "Home Status", SMART_HOME_TOOL_GROUP_QUERY, 1},
-    {"get_weather", "Weather", SMART_HOME_TOOL_GROUP_QUERY, 1},
-    {"list_timers", "Timers", SMART_HOME_TOOL_GROUP_QUERY, 1},
-    {"set_light", "Light Control", SMART_HOME_TOOL_GROUP_CONTROL, 1},
-    {"set_ac", "AC Control", SMART_HOME_TOOL_GROUP_CONTROL, 1},
-    {"run_scene", "Scene Control", SMART_HOME_TOOL_GROUP_CONTROL, 1},
-    {"set_timer", "Create Timer", SMART_HOME_TOOL_GROUP_CONTROL, 1},
-    {"cancel_timer", "Cancel Timer", SMART_HOME_TOOL_GROUP_CONTROL, 1},
-    {"read_skill", "Read Skill", SMART_HOME_TOOL_GROUP_SKILL, 1},
+    {"get_home_status", "Home Status", SMART_HOME_TOOL_CATEGORY_QUERY, 1},
+    {"get_weather", "Weather", SMART_HOME_TOOL_CATEGORY_QUERY, 1},
+    {"list_timers", "Timers", SMART_HOME_TOOL_CATEGORY_QUERY, 1},
+    {"set_light", "Light Control", SMART_HOME_TOOL_CATEGORY_CONTROL, 1},
+    {"set_ac", "AC Control", SMART_HOME_TOOL_CATEGORY_CONTROL, 1},
+    {"run_scene", "Scene Control", SMART_HOME_TOOL_CATEGORY_CONTROL, 1},
+    {"set_timer", "Create Timer", SMART_HOME_TOOL_CATEGORY_CONTROL, 1},
+    {"cancel_timer", "Cancel Timer", SMART_HOME_TOOL_CATEGORY_CONTROL, 1},
+    {"read_skill", "Read Skill", SMART_HOME_TOOL_CATEGORY_SKILL, 1},
 };
 
 static uint32_t max_u32(uint32_t a, uint32_t b)

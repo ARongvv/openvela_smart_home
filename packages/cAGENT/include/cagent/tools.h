@@ -59,11 +59,14 @@ typedef int (*agent_tool_fn)(const agent_tool_call_t *call,
  * 工具定义（一体式）。
  *
  * 所有权：所有 const char * 字段由调用者持有，必须在工具注册期间有效。
+ * group_id/category_id 均由应用定义：group_id = 0 表示默认组，
+ * category_id = 0 表示未分类。core 只存储这些值，不解释其业务语义。
  * timeout_ms = 0 表示使用 limits.per_tool_timeout_ms。
  */
 typedef struct {
     const char *name;              /* 唯一标识，不可为 NULL */
-    uint16_t group_id;             /* 应用层定义的分组 ID，0 = 默认组 */
+    uint16_t group_id;             /* 应用定义的生命周期/来源分组，0 = 默认组 */
+    uint16_t category_id;          /* 应用定义的展示分类，0 = 未分类 */
 
     const char *description;       /* 工具描述，暴露给模型 */
     const char *input_schema_json; /* JSON Schema，描述参数结构 */
@@ -84,6 +87,8 @@ int agent_register_tool(agent_t *agent, const agent_tool_t *tool);
  * 等价于：
  *   agent_tool_t t = {0};
  *   t.name = name;
+ *   t.group_id = 0;
+ *   t.category_id = 0;
  *   t.description = description;
  *   t.input_schema_json = input_schema_json;
  *   t.execute = execute;

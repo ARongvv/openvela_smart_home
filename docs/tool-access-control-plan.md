@@ -61,8 +61,8 @@ int agent_tool_get_flags(const agent_t *agent,
 ```
 
 第一阶段 smart_home 可以通过应用侧静态工具表维护分类信息，cAGENT 只负责真实 enabled 状态。
-动态工具阶段将给 `agent_tool_t` 增加通用 `category_id`，并通过只读 info/list API 返回
-group/category/flags/enabled；core 只存储，不解释应用分类，也不据此授权。
+第一阶段已给 `agent_tool_t` 增加通用 `category_id`；动态工具阶段再通过只读 info/list API
+返回 group/category/flags/enabled。core 只存储，不解释应用分类，也不据此授权。
 
 ## smart_home 应用层接口
 

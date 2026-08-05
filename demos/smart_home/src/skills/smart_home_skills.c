@@ -1,4 +1,5 @@
 #include "smart_home_skills.h"
+#include "../agent/smart_home_tool_metadata.h"
 #include "../config/smart_home_config.h"
 
 #include <stdio.h>
@@ -48,12 +49,17 @@ int smart_home_skills_register(agent_t *agent,
         return ret;
     }
 
-    return agent_register_tool_simple(agent,
-                                      "read_skill",
-                                      "Read full Markdown instructions for a named skill.",
-                                      SCHEMA_READ_SKILL,
-                                      smart_home_skill_read_tool,
-                                      store,
-                                      AGENT_TOOL_FLAG_LLM_VISIBLE |
-                                          AGENT_TOOL_FLAG_READ_ONLY);
+    {
+        agent_tool_t tool = {0};
+
+        tool.name = "read_skill";
+        tool.group_id = SMART_HOME_TOOL_GROUP_LOCAL;
+        tool.category_id = SMART_HOME_TOOL_CATEGORY_SKILL;
+        tool.description = "Read full Markdown instructions for a named skill.";
+        tool.input_schema_json = SCHEMA_READ_SKILL;
+        tool.execute = smart_home_skill_read_tool;
+        tool.user_data = store;
+        tool.flags = AGENT_TOOL_FLAG_LLM_VISIBLE | AGENT_TOOL_FLAG_READ_ONLY;
+        return agent_register_tool(agent, &tool);
+    }
 }

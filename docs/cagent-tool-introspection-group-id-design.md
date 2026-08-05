@@ -1,6 +1,7 @@
 # cAGENT 工具分组、展示分类与只读自省 API 设计
 
-> 状态：设计冻结草案，尚未实现公共 API。
+> 状态：第一阶段已实现 `agent_tool_t.category_id` 及 smart\_home 本地工具注册；
+> `agent_tool_info_t`、list/get 自省 API、policy `tool_info` 和远端 category 映射待实现。
 > 适用范围：`packages/cAGENT`、`packages/cagent_addons`、`demos/smart_home`。
 > 目标版本：全量注册本地、Node、MCP 工具的当前方案。
 

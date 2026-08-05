@@ -425,27 +425,27 @@ static void apply_settings_event(lv_event_t *event)
     /* No keyboard in NSH mode — nothing to hide. */
 }
 
-static const char *tool_group_name(smart_home_tool_group_t group)
+static const char *tool_category_name(smart_home_tool_category_t category)
 {
-    switch (group) {
-    case SMART_HOME_TOOL_GROUP_QUERY:
+    switch (category) {
+    case SMART_HOME_TOOL_CATEGORY_QUERY:
         return "Query";
-    case SMART_HOME_TOOL_GROUP_CONTROL:
+    case SMART_HOME_TOOL_CATEGORY_CONTROL:
         return "Control";
-    case SMART_HOME_TOOL_GROUP_SKILL:
+    case SMART_HOME_TOOL_CATEGORY_SKILL:
         return "Skill";
     default:
         return "Other";
     }
 }
 
-static void create_tool_group_label(lv_obj_t *parent,
-                                    smart_home_tool_group_t group)
+static void create_tool_category_label(lv_obj_t *parent,
+                                       smart_home_tool_category_t category)
 {
     lv_obj_t *label;
 
     label = smart_home_lvgl_label_create(parent,
-                                         tool_group_name(group),
+                                         tool_category_name(category),
                                          SMART_HOME_UI_COLOR_TEXT_SECONDARY,
                                          12);
     lv_obj_set_width(label, lv_pct(100));
@@ -493,10 +493,11 @@ static void create_tool_access_card(lv_obj_t *content,
     lv_obj_t *header;
     lv_obj_t *label;
     lv_obj_t *body;
-    smart_home_tool_group_t current_group = SMART_HOME_TOOL_GROUP_QUERY;
+    smart_home_tool_category_t current_category =
+        SMART_HOME_TOOL_CATEGORY_UNSPECIFIED;
     size_t count;
     size_t i;
-    int have_group = 0;
+    int have_category = 0;
 
     if (!content || !ui) {
         return;
@@ -567,10 +568,10 @@ static void create_tool_access_card(lv_obj_t *content,
             continue;
         }
 
-        if (!have_group || item->group != current_group) {
-            current_group = item->group;
-            create_tool_group_label(body, current_group);
-            have_group = 1;
+        if (!have_category || item->category != current_category) {
+            current_category = item->category;
+            create_tool_category_label(body, current_category);
+            have_category = 1;
         }
 
         create_tool_access_row(body, ui, i, item);

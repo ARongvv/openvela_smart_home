@@ -1,4 +1,5 @@
 #include "smart_home_tools.h"
+#include "../agent/smart_home_tool_metadata.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -674,6 +675,28 @@ static int cancel_timer_tool(const agent_tool_call_t *call,
     return ret;
 }
 
+static int register_local_tool(agent_t *agent,
+                               const char *name,
+                               const char *description,
+                               const char *input_schema_json,
+                               smart_home_tool_category_t category,
+                               agent_tool_fn execute,
+                               void *user_data,
+                               uint32_t flags)
+{
+    agent_tool_t tool = {0};
+
+    tool.name = name;
+    tool.group_id = SMART_HOME_TOOL_GROUP_LOCAL;
+    tool.category_id = (uint16_t)category;
+    tool.description = description;
+    tool.input_schema_json = input_schema_json;
+    tool.execute = execute;
+    tool.user_data = user_data;
+    tool.flags = flags;
+    return agent_register_tool(agent, &tool);
+}
+
 int smart_home_tools_register(agent_t *agent, smart_home_state_t *state)
 {
     int ret;
@@ -682,91 +705,104 @@ int smart_home_tools_register(agent_t *agent, smart_home_state_t *state)
         return AGENT_ERROR_INVALID;
     }
 
-    ret = agent_register_tool_simple(agent,
-                                     "get_home_status",
-                                     "Get current virtual smart home status.",
-                                     SCHEMA_GET_HOME_STATUS,
-                                     status_tool,
-                                     state,
-                                     AGENT_TOOL_FLAG_LLM_VISIBLE |
-                                         AGENT_TOOL_FLAG_READ_ONLY);
+    ret = register_local_tool(agent,
+                              "get_home_status",
+                              "Get current virtual smart home status.",
+                              SCHEMA_GET_HOME_STATUS,
+                              SMART_HOME_TOOL_CATEGORY_QUERY,
+                              status_tool,
+                              state,
+                              AGENT_TOOL_FLAG_LLM_VISIBLE |
+                                  AGENT_TOOL_FLAG_READ_ONLY);
     if (ret != AGENT_OK) {
         return ret;
     }
 
-    ret = agent_register_tool_simple(agent,
-                                     "get_weather",
-                                     "Get simulated outdoor weather for a location.",
-                                     SCHEMA_GET_WEATHER,
-                                     weather_tool,
-                                     state,
-                                     AGENT_TOOL_FLAG_LLM_VISIBLE |
-                                         AGENT_TOOL_FLAG_READ_ONLY);
+    ret = register_local_tool(agent,
+                              "get_weather",
+                              "Get simulated outdoor weather for a location.",
+                              SCHEMA_GET_WEATHER,
+                              SMART_HOME_TOOL_CATEGORY_QUERY,
+                              weather_tool,
+                              state,
+                              AGENT_TOOL_FLAG_LLM_VISIBLE |
+                                  AGENT_TOOL_FLAG_READ_ONLY);
     if (ret != AGENT_OK) {
         return ret;
     }
 
-    ret = agent_register_tool_simple(agent,
-                                     "set_light",
-                                     "Set a room light. Rooms: living_room, bedroom.",
-                                     SCHEMA_SET_LIGHT,
-                                     set_light_tool,
-                                     state,
-                                     AGENT_TOOL_FLAG_LLM_VISIBLE);
+    ret = register_local_tool(agent,
+                              "set_light",
+                              "Set a room light. Rooms: living_room, bedroom.",
+                              SCHEMA_SET_LIGHT,
+                              SMART_HOME_TOOL_CATEGORY_CONTROL,
+                              set_light_tool,
+                              state,
+                              AGENT_TOOL_FLAG_LLM_VISIBLE |
+                                  AGENT_TOOL_FLAG_SIDE_EFFECT);
     if (ret != AGENT_OK) {
         return ret;
     }
 
-    ret = agent_register_tool_simple(agent,
-                                     "set_ac",
-                                     "Set bedroom air conditioner.",
-                                     SCHEMA_SET_AC,
-                                     set_ac_tool,
-                                     state,
-                                     AGENT_TOOL_FLAG_LLM_VISIBLE);
+    ret = register_local_tool(agent,
+                              "set_ac",
+                              "Set bedroom air conditioner.",
+                              SCHEMA_SET_AC,
+                              SMART_HOME_TOOL_CATEGORY_CONTROL,
+                              set_ac_tool,
+                              state,
+                              AGENT_TOOL_FLAG_LLM_VISIBLE |
+                                  AGENT_TOOL_FLAG_SIDE_EFFECT);
     if (ret != AGENT_OK) {
         return ret;
     }
 
-    ret = agent_register_tool_simple(agent,
-                                     "run_scene",
-                                     "Run a smart home scene: sleep, movie, away, home.",
-                                     SCHEMA_RUN_SCENE,
-                                     run_scene_tool,
-                                     state,
-                                     AGENT_TOOL_FLAG_LLM_VISIBLE);
+    ret = register_local_tool(agent,
+                              "run_scene",
+                              "Run a smart home scene: sleep, movie, away, home.",
+                              SCHEMA_RUN_SCENE,
+                              SMART_HOME_TOOL_CATEGORY_CONTROL,
+                              run_scene_tool,
+                              state,
+                              AGENT_TOOL_FLAG_LLM_VISIBLE |
+                                  AGENT_TOOL_FLAG_SIDE_EFFECT);
     if (ret != AGENT_OK) {
         return ret;
     }
 
-    ret = agent_register_tool_simple(agent,
-                                     "set_timer",
-                                     "Create a demo timer or reminder.",
-                                     SCHEMA_SET_TIMER,
-                                     set_timer_tool,
-                                     state,
-                                     AGENT_TOOL_FLAG_LLM_VISIBLE);
+    ret = register_local_tool(agent,
+                              "set_timer",
+                              "Create a demo timer or reminder.",
+                              SCHEMA_SET_TIMER,
+                              SMART_HOME_TOOL_CATEGORY_CONTROL,
+                              set_timer_tool,
+                              state,
+                              AGENT_TOOL_FLAG_LLM_VISIBLE |
+                                  AGENT_TOOL_FLAG_SIDE_EFFECT);
     if (ret != AGENT_OK) {
         return ret;
     }
 
-    ret = agent_register_tool_simple(agent,
-                                     "list_timers",
-                                     "List active demo timers.",
-                                     SCHEMA_LIST_TIMERS,
-                                     list_timers_tool,
-                                     state,
-                                     AGENT_TOOL_FLAG_LLM_VISIBLE |
-                                         AGENT_TOOL_FLAG_READ_ONLY);
+    ret = register_local_tool(agent,
+                              "list_timers",
+                              "List active demo timers.",
+                              SCHEMA_LIST_TIMERS,
+                              SMART_HOME_TOOL_CATEGORY_QUERY,
+                              list_timers_tool,
+                              state,
+                              AGENT_TOOL_FLAG_LLM_VISIBLE |
+                                  AGENT_TOOL_FLAG_READ_ONLY);
     if (ret != AGENT_OK) {
         return ret;
     }
 
-    return agent_register_tool_simple(agent,
-                                      "cancel_timer",
-                                      "Cancel a demo timer by id.",
-                                      SCHEMA_CANCEL_TIMER,
-                                      cancel_timer_tool,
-                                      state,
-                                      AGENT_TOOL_FLAG_LLM_VISIBLE);
+    return register_local_tool(agent,
+                               "cancel_timer",
+                               "Cancel a demo timer by id.",
+                               SCHEMA_CANCEL_TIMER,
+                               SMART_HOME_TOOL_CATEGORY_CONTROL,
+                               cancel_timer_tool,
+                               state,
+                               AGENT_TOOL_FLAG_LLM_VISIBLE |
+                                   AGENT_TOOL_FLAG_SIDE_EFFECT);
 }

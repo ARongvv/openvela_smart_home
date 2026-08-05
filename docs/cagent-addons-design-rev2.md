@@ -251,7 +251,8 @@ glue 持有的内存。
   只能作为建议，未知值回落为 0。
 - `node_` / `mcp_` 前缀用于日志、审计和快速 policy 匹配，但不是唯一安全边界。
 
-cAGENT core 本期增加 `category_id` 和只读自省 API，但不据 group/category 自动分组或授权。
+本期已在 cAGENT core 增加 `category_id`，但只读自省 API 仍待实现；core 不据
+group/category 自动分组或授权。
 Settings 页以 core registry snapshot 为工具定义事实源，再合并 addons catalog 的在线状态、
 route 和 connection generation。policy 使用自省得到的 group + flags 与精确工具规则；
 category 只用于 UI 展示、筛选和排序。详细契约见
@@ -794,8 +795,9 @@ mock gateway 验收直接接 glue。
   worker 发送，远程工具执行由 agent worker 发起，不阻塞 reader；
 - remote catalog 实现 Node/MCP/总量配额、public name 冲突拒绝、descriptor 深拷贝、
   register/unregister mutation、enable/disable、inflight 引用排空及重连替换；
-- 动态注册使用完整 `agent_tool_t`，Node/MCP 的 `group_id` 分别为 10/20；本阶段尚未实现
-  `category_id`，后续按工具自省设计补齐并只接受本地映射后的展示分类；远程结果统一为
+- 动态注册使用完整 `agent_tool_t`，Node/MCP 的 `group_id` 分别为 10/20；core 字段和本地
+  工具 category 已实现，远程 category 仍待按工具自省设计补齐，并且只接受本地映射后的展示
+  分类；远程结果统一为
   `{ok, source, content}` 或结构化 error，且真实传入模型消息；
 - gateway stop 会终止 pending、将节点置为离线并排队注销工具。应用必须在销毁
   gateway/catalog 前由单一 agent worker 应用全部 unregister mutation 并等待调用排空；

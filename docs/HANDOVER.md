@@ -111,12 +111,12 @@ openvela_smarthome/
    - P1-P3 使用现有 `agent_register_tool()`/`agent_unregister_tool()`；
    - provider 只在远端工具达到几十个、插件频繁加载或多 Agent 发现时重新评审；
    - MCP server/exporter 与 tool provider 是两个方向，不能混为一谈。
-5. **工具元数据：三个正交维度 + core 只读自省（设计已冻结，代码待实现）**
+5. **工具元数据：三个正交维度 + core 只读自省（字段与本地注册已实现）**
    - `group_id`：应用定义的生命周期/来源分组，smart_home 使用 Local/Node/MCP=0/10/20；
    - `category_id`：应用定义的展示分类，smart_home 使用 Uncategorized/Query/Control/Skill；
    - `flags`：cAGENT core 通用可见性和风险属性，policy 不从 category 推导权限；
-   - core 只存储/返回 group 和 category，不解释应用数字；实施步骤见
-     `docs/cagent-tool-introspection-group-id-design.md`。
+   - core 已存储 category；只读 list/get 与 policy 透传待实现。core 不解释应用数字；实施
+     步骤见 `docs/cagent-tool-introspection-group-id-design.md`。
 
 ### 4.2 参考实现（openvela 官方 ai_agent）
 

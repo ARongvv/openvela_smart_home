@@ -3,6 +3,7 @@
 #include "../device/smart_home_device.h"
 #include "../net/smart_home_network.h"
 #include "../skills/smart_home_skill_loader.h"
+#include "smart_home_tool_metadata.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -45,16 +46,10 @@ typedef struct {
 
 #define SMART_HOME_TOOL_ACCESS_MAX 9
 
-typedef enum {
-    SMART_HOME_TOOL_GROUP_QUERY = 0,
-    SMART_HOME_TOOL_GROUP_CONTROL,
-    SMART_HOME_TOOL_GROUP_SKILL
-} smart_home_tool_group_t;
-
 typedef struct {
     const char *name;
     const char *label;
-    smart_home_tool_group_t group;
+    smart_home_tool_category_t category;
     int default_enabled;
 } smart_home_tool_access_item_t;
 
