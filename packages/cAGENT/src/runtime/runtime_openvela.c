@@ -39,6 +39,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 
@@ -138,9 +139,114 @@ static size_t ov_decode_chunked(char *buf, size_t len)
 }
 
 /* ── TLS context ────────────────────────────────────────────── */
-/* ov_tls_ctx_t 完整定义在 runtime_openvela.h（供同固件应用层
- * 直接做 mbedtls_ssl_read/write）；ov_tls_connect / ov_tls_ctx_free
- * 供应用层复用 TLS 连接。 */
+/* ov_tls_ctx_t 不透明句柄声明在 runtime_openvela.h；完整定义在此。
+ * ov_tls_connect / ov_tls_read / ov_tls_write / ov_tls_ctx_free
+ * 供同固件应用层复用 TLS 连接。 */
+
+struct ov_tls_ctx {
+    mbedtls_ssl_context ssl;
+    mbedtls_ssl_config cfg;
+    mbedtls_net_context net;
+    mbedtls_ctr_drbg_context ctr_drbg;
+    mbedtls_entropy_context entropy;
+};
+
+/* 等待 TLS 底层 fd 可读/可写（poll，带超时）。返回 0 就绪，-1 超时/错误。 */
+static int ov_tls_wait_fd(const ov_tls_ctx_t *ctx, short events,
+                          uint32_t timeout_ms)
+{
+    struct pollfd descriptor;
+
+    if (!ctx || ctx->net.fd < 0) {
+        return -1;
+    }
+    descriptor.fd = ctx->net.fd;
+    descriptor.events = events;
+    descriptor.revents = 0;
+    return poll(&descriptor, 1, (int)timeout_ms) > 0 ? 0 : -1;
+}
+
+ov_tls_ctx_t *ov_tls_create(void)
+{
+    ov_tls_ctx_t *ctx;
+
+    ctx = calloc(1, sizeof(*ctx));
+    if (!ctx) {
+        return NULL;
+    }
+    ctx->net.fd = -1;
+    return ctx;
+}
+
+ssize_t ov_tls_read(ov_tls_ctx_t *ctx, void *buffer, size_t length,
+                    uint32_t timeout_ms)
+{
+    if (!ctx || !buffer) {
+        errno = EINVAL;
+        return -1;
+    }
+    for (;;) {
+        int count = mbedtls_ssl_read(&ctx->ssl, buffer, length);
+
+        if (count == MBEDTLS_ERR_SSL_WANT_READ) {
+            if (timeout_ms == 0u) {
+                continue;
+            }
+            if (ov_tls_wait_fd(ctx, POLLIN, timeout_ms) != 0) {
+                errno = ETIMEDOUT;
+                return -1;
+            }
+            continue;
+        }
+        if (count == MBEDTLS_ERR_SSL_WANT_WRITE) {
+            if (ov_tls_wait_fd(ctx, POLLOUT, timeout_ms) != 0) {
+                errno = ETIMEDOUT;
+                return -1;
+            }
+            continue;
+        }
+        if (count < 0) {
+            errno = EIO;
+            return -1;
+        }
+        return (ssize_t)count;
+    }
+}
+
+ssize_t ov_tls_write(ov_tls_ctx_t *ctx, const void *buffer, size_t length,
+                     uint32_t timeout_ms)
+{
+    if (!ctx || !buffer) {
+        errno = EINVAL;
+        return -1;
+    }
+    for (;;) {
+        int count = mbedtls_ssl_write(&ctx->ssl, buffer, length);
+
+        if (count == MBEDTLS_ERR_SSL_WANT_WRITE) {
+            if (timeout_ms == 0u) {
+                continue;
+            }
+            if (ov_tls_wait_fd(ctx, POLLOUT, timeout_ms) != 0) {
+                errno = ETIMEDOUT;
+                return -1;
+            }
+            continue;
+        }
+        if (count == MBEDTLS_ERR_SSL_WANT_READ) {
+            if (ov_tls_wait_fd(ctx, POLLIN, timeout_ms) != 0) {
+                errno = ETIMEDOUT;
+                return -1;
+            }
+            continue;
+        }
+        if (count < 0) {
+            errno = EIO;
+            return -1;
+        }
+        return (ssize_t)count;
+    }
+}
 
 void ov_tls_ctx_free(ov_tls_ctx_t *ctx)
 {

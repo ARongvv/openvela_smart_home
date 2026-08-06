@@ -13,30 +13,24 @@
 
 #include <cagent/runtime.h>
 
-/* mbedTLS 类型（ov_tls_ctx_t 完整定义需要） */
-#include <mbedtls/ctr_drbg.h>
-#include <mbedtls/entropy.h>
-#include <mbedtls/net_sockets.h>
-#include <mbedtls/ssl.h>
+#include <stddef.h>
+#include <sys/types.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /**
- * openvela/NuttX mbedTLS TLS 连接上下文。
+ * openvela/NuttX mbedTLS TLS 连接上下文（不透明句柄）。
  *
- * 定义公开以便同固件应用层（如 smart_home MCP client）直接做
- * mbedtls_ssl_read/write；连接建立用 ov_tls_connect()，释放用
- * ov_tls_ctx_free()。
+ * 定义在 runtime_openvela.c。应用层通过 ov_tls_connect() 建立连接、
+ * ov_tls_read()/ov_tls_write() 读写（内部处理 WANT_READ/WANT_WRITE）、
+ * ov_tls_ctx_free() 释放。避免依赖 mbedtls 头，保持头文件可移植。
  */
-typedef struct ov_tls_ctx {
-    mbedtls_ssl_context ssl;
-    mbedtls_ssl_config cfg;
-    mbedtls_net_context net;
-    mbedtls_ctr_drbg_context ctr_drbg;
-    mbedtls_entropy_context entropy;
-} ov_tls_ctx_t;
+typedef struct ov_tls_ctx ov_tls_ctx_t;
+
+/** 创建 TLS 连接上下文（分配 + 初始化）。失败返回 NULL。 */
+ov_tls_ctx_t *ov_tls_create(void);
 
 /**
  * 建立 TLS 连接（非阻塞 connect + 超时 + mbedTLS 握手）。
@@ -52,6 +46,24 @@ void ov_tls_ctx_free(ov_tls_ctx_t *ctx);
 
 /** 返回 TLS 连接底层 socket fd（供 poll/select 等待用），未连接返回 -1。 */
 int ov_tls_get_fd(const ov_tls_ctx_t *ctx);
+
+/**
+ * TLS 读（内部处理 WANT_READ/WANT_WRITE）。
+ * 返回读取字节数，失败返回 -1（errno 设置）。
+ * @param ctx       连接上下文
+ * @param buffer    输出缓冲
+ * @param length    缓冲大小
+ * @param timeout_ms 单次等待超时（0 = 阻塞）
+ */
+ssize_t ov_tls_read(ov_tls_ctx_t *ctx, void *buffer, size_t length,
+                    uint32_t timeout_ms);
+
+/**
+ * TLS 写（内部处理 WANT_READ/WANT_WRITE）。
+ * 返回写入字节数，失败返回 -1（errno 设置）。
+ */
+ssize_t ov_tls_write(ov_tls_ctx_t *ctx, const void *buffer, size_t length,
+                     uint32_t timeout_ms);
 
 /**
  * 用 openvela/NuttX 平台回调填充 agent_runtime_t。
