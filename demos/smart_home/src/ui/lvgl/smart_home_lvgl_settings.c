@@ -540,7 +540,7 @@ static void create_tool_access_card(lv_obj_t *content,
 
     ui->settings_tool_access_toggle =
         smart_home_lvgl_label_create(header,
-                                     "-",
+                                     "+",
                                      SMART_HOME_UI_COLOR_TEXT_SECONDARY,
                                      16);
     lv_obj_set_width(ui->settings_tool_access_toggle, 18);
@@ -553,6 +553,7 @@ static void create_tool_access_card(lv_obj_t *content,
     lv_obj_set_size(body, lv_pct(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(body, 4, 0);
+    lv_obj_add_flag(body, LV_OBJ_FLAG_HIDDEN);
     ui->settings_tool_access_body = body;
 
     count = smart_home_agent_tool_access_count();
