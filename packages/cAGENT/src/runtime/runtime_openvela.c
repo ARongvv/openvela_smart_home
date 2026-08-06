@@ -373,13 +373,9 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
 
         freeaddrinfo(res);
 
-        /* Restore blocking mode.
-         * Do NOT set SO_RCVTIMEO/SO_SNDTIMEO — mbedTLS expects
-         * mbedtls_net_recv() to return WANT_READ when no data is
-         * available, not ETIMEDSE from socket timeout.
-         */
-
-        fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
+        /* 保持非阻塞模式：mbedTLS 返回 WANT_READ/WANT_WRITE，
+         * 由 ov_tls_read/ov_tls_write 的 poll 循环控制超时。
+         * 不要恢复阻塞，否则阻塞读无法超时。 */
 
         ctx->net.fd = fd;
     }

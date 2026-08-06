@@ -454,6 +454,20 @@ typedef struct {
     ov_tls_ctx_t *tls;  /* NULL = 明文 */
 } smh_conn_t;
 
+/* 把绝对 deadline 转为相对超时秒数（ov_tls_* 需要相对值） */
+static uint32_t smh_timeout_sec(uint64_t deadline_ms)
+{
+    uint64_t now = monotonic_ms();
+
+    if (!deadline_ms) {
+        return 30u;
+    }
+    if (deadline_ms <= now) {
+        return 1u;
+    }
+    return (uint32_t)((deadline_ms - now) / 1000u) + 1u;
+}
+
 /* 建立连接：is_tls 走 cAGENT ov_tls_connect，否则走 connect_socket */
 static int smh_conn_open(smh_conn_t *conn,
                          const caddons_http_request_t *request,
@@ -475,7 +489,7 @@ static int smh_conn_open(smh_conn_t *conn,
     }
     snprintf(port_text, sizeof(port_text), "%u", (unsigned int)request->port);
     if (ov_tls_connect(conn->tls, request->host, port_text,
-                       (uint32_t)(deadline_ms ? deadline_ms / 1000u : 30u))
+                       smh_timeout_sec(deadline_ms))
         != AGENT_OK) {
         ov_tls_ctx_free(conn->tls);
         free(conn->tls);
@@ -491,7 +505,7 @@ static ssize_t smh_conn_read_once(smh_conn_t *conn, void *buffer, size_t length,
                                   uint64_t deadline_ms)
 {
     if (conn->tls) {
-        uint32_t timeout = deadline_ms ? (uint32_t)(deadline_ms / 1000u) : 30u;
+        uint32_t timeout = smh_timeout_sec(deadline_ms);
 
         return ov_tls_read(conn->tls, buffer, length, timeout);
     }
@@ -503,7 +517,7 @@ static ssize_t smh_conn_write_once(smh_conn_t *conn, const void *buffer,
                                    size_t length, uint64_t deadline_ms)
 {
     if (conn->tls) {
-        uint32_t timeout = deadline_ms ? (uint32_t)(deadline_ms / 1000u) : 30u;
+        uint32_t timeout = smh_timeout_sec(deadline_ms);
 
         return ov_tls_write(conn->tls, buffer, length, timeout);
     }
