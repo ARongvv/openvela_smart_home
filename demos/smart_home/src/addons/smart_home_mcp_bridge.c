@@ -23,6 +23,7 @@
 #include <syslog.h>
 #include <time.h>
 #include <unistd.h>
+#include <stdint.h>
 
 #include "cagent_addons/cjson_compat.h"
 #include "cagent_addons/errors.h"
@@ -705,6 +706,135 @@ static int receive_exact(smh_conn_t *conn, char *output, size_t length,
     return CADDONS_OK;
 }
 
+static int read_chunk_line(smh_conn_t *conn, char *line, size_t line_size,
+                           size_t *line_length, uint64_t deadline_ms)
+{
+    size_t used = 0u;
+
+    if (!line || line_size < 3u || !line_length) {
+        return CADDONS_ERR_INVALID;
+    }
+    while (used + 1u < line_size) {
+        int rc = receive_exact(conn, line + used, 1u, deadline_ms);
+
+        if (rc != CADDONS_OK) {
+            return rc;
+        }
+        used++;
+        if (used >= 2u && line[used - 1u] == '\n') {
+            if (line[used - 2u] != '\r') {
+                return CADDONS_ERR_PROTOCOL;
+            }
+            line[used - 2u] = '\0';
+            *line_length = used - 2u;
+            return CADDONS_OK;
+        }
+    }
+    return CADDONS_ERR_LIMIT;
+}
+
+static int parse_chunk_size(const char *line, size_t line_length,
+                            size_t *chunk_size)
+{
+    size_t index = 0u;
+    size_t value = 0u;
+    bool saw_digit = false;
+
+    if (!line || !chunk_size) {
+        return CADDONS_ERR_INVALID;
+    }
+    while (index < line_length
+           && (line[index] == ' ' || line[index] == '\t')) {
+        index++;
+    }
+    while (index < line_length) {
+        unsigned int digit;
+        char current = line[index];
+
+        if (current >= '0' && current <= '9') {
+            digit = (unsigned int)(current - '0');
+        } else if (current >= 'a' && current <= 'f') {
+            digit = (unsigned int)(current - 'a' + 10);
+        } else if (current >= 'A' && current <= 'F') {
+            digit = (unsigned int)(current - 'A' + 10);
+        } else {
+            break;
+        }
+        if (value > (SIZE_MAX - digit) / 16u) {
+            return CADDONS_ERR_LIMIT;
+        }
+        value = value * 16u + digit;
+        saw_digit = true;
+        index++;
+    }
+    if (!saw_digit) {
+        return CADDONS_ERR_PROTOCOL;
+    }
+    if (index < line_length && line[index] != ';') {
+        while (index < line_length
+               && (line[index] == ' ' || line[index] == '\t')) {
+            index++;
+        }
+        if (index < line_length && line[index] != ';') {
+            return CADDONS_ERR_PROTOCOL;
+        }
+    }
+    *chunk_size = value;
+    return CADDONS_OK;
+}
+
+static int receive_chunked(smh_conn_t *conn, char *output, size_t output_size,
+                           size_t *length_out, uint64_t deadline_ms)
+{
+    char line[256];
+    char trailer[2];
+    size_t used = 0u;
+    size_t line_length;
+    size_t chunk_size;
+    int rc;
+
+    if (!output || output_size < 2u || !length_out) {
+        return CADDONS_ERR_INVALID;
+    }
+    for (;;) {
+        rc = read_chunk_line(conn, line, sizeof(line), &line_length,
+                             deadline_ms);
+        if (rc != CADDONS_OK) {
+            return rc;
+        }
+        rc = parse_chunk_size(line, line_length, &chunk_size);
+        if (rc != CADDONS_OK) {
+            return rc;
+        }
+        if (chunk_size == 0u) {
+            do {
+                rc = read_chunk_line(conn, line, sizeof(line), &line_length,
+                                     deadline_ms);
+                if (rc != CADDONS_OK) {
+                    return rc;
+                }
+            } while (line_length != 0u);
+            *length_out = used;
+            return CADDONS_OK;
+        }
+        if (chunk_size > output_size - 1u - used) {
+            return CADDONS_ERR_LIMIT;
+        }
+        rc = receive_exact(conn, output + used, chunk_size, deadline_ms);
+        if (rc != CADDONS_OK) {
+            return rc;
+        }
+        used += chunk_size;
+        rc = receive_exact(conn, trailer, sizeof(trailer), deadline_ms);
+        if (rc != CADDONS_OK) {
+            return rc;
+        }
+        if (trailer[0] != '\r' || trailer[1] != '\n') {
+            return CADDONS_ERR_PROTOCOL;
+        }
+    }
+}
+
 static int read_headers(smh_conn_t *conn, char *output, size_t output_size,
                         uint64_t deadline_ms)
 {
@@ -827,6 +957,7 @@ static int mcp_http_request(void *context, const caddons_http_request_t *request
     char *end = NULL;
     size_t used = 0u;
     unsigned long length = 0u;
+    bool chunked = false;
     smh_conn_t conn;
     int rc = CADDONS_ERR_NETWORK;
 
@@ -916,10 +1047,18 @@ static int mcp_http_request(void *context, const caddons_http_request_t *request
                        sizeof(bridge->session_id));
     response->content_type = bridge->content_type[0] ? bridge->content_type : NULL;
     response->mcp_session_id = bridge->session_id[0] ? bridge->session_id : NULL;
-    if (header_value(headers, "Transfer-Encoding", transfer_encoding,
-                     sizeof(transfer_encoding))
-        && strstr(transfer_encoding, "chunked")) {
-        rc = CADDONS_ERR_UNSUPPORTED;
+    chunked = header_value(headers, "Transfer-Encoding", transfer_encoding,
+                           sizeof(transfer_encoding))
+        && strstr(transfer_encoding, "chunked") != NULL;
+    if (chunked) {
+        probe_diag("HTTP response uses chunked transfer");
+        rc = receive_chunked(&conn, response->response_body,
+                             response->response_size, &response->response_len,
+                             request->deadline_ms);
+        if (rc == CADDONS_OK) {
+            probe_diag("HTTP chunked body received bytes=%u",
+                       (unsigned int)response->response_len);
+        }
         goto out;
     }
     if (!header_value(headers, "Content-Length", content_length,
