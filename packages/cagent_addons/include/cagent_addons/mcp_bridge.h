@@ -30,6 +30,7 @@ typedef struct caddons_mcp_bridge caddons_mcp_bridge_t;
 #define CAGENT_ADDONS_MCP_PROTOCOL_VERSION_SIZE 16u
 #define CAGENT_ADDONS_MCP_SESSION_ID_SIZE 128u
 #define CAGENT_ADDONS_MCP_AUTHORIZATION_SIZE 320u
+#define CAGENT_ADDONS_MCP_EXTRA_HEADERS_SIZE 256u
 
 typedef struct {
     const char *method;
@@ -37,6 +38,7 @@ typedef struct {
     uint16_t port;
     const char *path;
     const char *authorization;
+    const char *extra_headers; /* 附加原始 HTTP header 行（如 "X-Key: v\r\n"），NULL = 无 */
     const char *mcp_protocol_version;
     const char *mcp_session_id;
     const char *request_body;
@@ -71,6 +73,7 @@ typedef struct {
     const char *server_id;
     const char *protocol_version;
     const char *authorization;
+    const char *extra_headers; /* 附加 header 行，NULL = 无 */
     bool use_tls; /* true = 通过 https 连接，false = 明文 http */
     const caddons_mcp_tool_policy_t *tool_policies;
     size_t tool_policy_count;

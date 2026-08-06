@@ -35,6 +35,7 @@ struct caddons_mcp_bridge {
     char server_id[CAGENT_ADDONS_MCP_SERVER_ID_SIZE + 1u];
     char protocol_version[CAGENT_ADDONS_MCP_PROTOCOL_VERSION_SIZE + 1u];
     char authorization[CAGENT_ADDONS_MCP_AUTHORIZATION_SIZE + 1u];
+    char extra_headers[CAGENT_ADDONS_MCP_EXTRA_HEADERS_SIZE + 1u];
     char session_id[CAGENT_ADDONS_MCP_SESSION_ID_SIZE + 1u];
     uint16_t port;
     bool use_tls;
@@ -83,6 +84,52 @@ static cJSON *parse_json_exact(const char *json)
 static bool content_type_is_json(const char *content_type)
 {
     return content_type && strncmp(content_type, "application/json", 16u) == 0;
+}
+
+/* 提取 SSE 单帧中的 JSON（"data: {...}\n\n" 或 "data:{...}"）。
+ * 仅支持单 data 块；多块/流式返回 CADDONS_ERR_UNSUPPORTED。 */
+static int parse_sse_json(const char *body, size_t length, cJSON **json_out)
+{
+    const char *data;
+    const char *end;
+    const char *json_start;
+    size_t json_len;
+    cJSON *value;
+
+    if (!body || !json_out) {
+        return CADDONS_ERR_INVALID;
+    }
+    *json_out = NULL;
+
+    /* 找第一个 "data:" 前缀行 */
+    data = strstr(body, "data:");
+    if (!data) {
+        return CADDONS_ERR_UNSUPPORTED;
+    }
+    data += 5; /* 跳过 "data:" */
+    while (*data == ' ') {
+        data++;
+    }
+    json_start = data;
+
+    /* data 行到行尾（\n 或 \r\n 或字符串尾） */
+    end = data;
+    while (*end && *end != '\n' && *end != '\r') {
+        end++;
+    }
+    json_len = (size_t)(end - data);
+
+    /* 后续还有非空 data 行 → 多帧流式，不支持 */
+    if (strstr(end, "data:")) {
+        return CADDONS_ERR_UNSUPPORTED;
+    }
+
+    value = cJSON_ParseWithLength(json_start, json_len);
+    if (!value) {
+        return CADDONS_ERR_PARSE;
+    }
+    *json_out = value;
+    return CADDONS_OK;
 }
 
 static const mcp_policy_t *find_policy(const caddons_mcp_bridge_t *bridge,
@@ -135,6 +182,7 @@ static int http_request(caddons_mcp_bridge_t *bridge, const char *method,
     request.port = bridge->port;
     request.path = bridge->path;
     request.authorization = bridge->authorization[0] ? bridge->authorization : NULL;
+    request.extra_headers = bridge->extra_headers[0] ? bridge->extra_headers : NULL;
     request.mcp_protocol_version = bridge->started ? bridge->protocol_version : NULL;
     request.mcp_session_id = bridge->session_id[0] ? bridge->session_id : NULL;
     request.request_body = body;
@@ -171,7 +219,8 @@ static int http_request(caddons_mcp_bridge_t *bridge, const char *method,
     }
     if (response.content_type && strncmp(response.content_type,
                                          "text/event-stream", 17u) == 0)
-        rc = CADDONS_ERR_UNSUPPORTED;
+        rc = parse_sse_json(response.response_body, response.response_len,
+                            json_out);
     else if (!content_type_is_json(response.content_type))
         rc = CADDONS_ERR_PROTOCOL;
     else {
@@ -491,7 +540,10 @@ caddons_mcp_bridge_t *caddons_mcp_bridge_create(
                                                 : CAGENT_ADDONS_MCP_PROTOCOL_VERSION) != CADDONS_OK
         || (config->authorization && copy_string(bridge->authorization,
                                                   sizeof(bridge->authorization),
-                                                  config->authorization) != CADDONS_OK)) {
+                                                  config->authorization) != CADDONS_OK)
+        || (config->extra_headers && copy_string(bridge->extra_headers,
+                                                  sizeof(bridge->extra_headers),
+                                                  config->extra_headers) != CADDONS_OK)) {
         caddons_mcp_bridge_destroy(bridge);
         return NULL;
     }
