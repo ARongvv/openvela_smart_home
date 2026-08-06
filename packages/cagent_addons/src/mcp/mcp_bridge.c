@@ -124,6 +124,7 @@ static int http_request(caddons_mcp_bridge_t *bridge, const char *method,
     caddons_http_request_t request;
     caddons_http_response_t response;
     int rc;
+    pthread_mutex_lock(&bridge->mutex);
     memset(&request, 0, sizeof(request));
     memset(&response, 0, sizeof(response));
     bridge->response_body[0] = '\0';
@@ -139,24 +140,45 @@ static int http_request(caddons_mcp_bridge_t *bridge, const char *method,
     response.response_body = bridge->response_body;
     response.response_size = sizeof(bridge->response_body);
     rc = bridge->http_request(bridge->http_context, &request, &response);
-    if (rc != CADDONS_OK) return rc;
-    if (response.response_len >= response.response_size) return CADDONS_ERR_LIMIT;
+    if (rc != CADDONS_OK) goto out;
+    if (response.response_len >= response.response_size) {
+        rc = CADDONS_ERR_LIMIT;
+        goto out;
+    }
     response.response_body[response.response_len] = '\0';
     if (response.mcp_session_id && response.mcp_session_id[0]) {
         rc = copy_string(bridge->session_id, sizeof(bridge->session_id),
                          response.mcp_session_id);
-        if (rc != CADDONS_OK) return rc;
+        if (rc != CADDONS_OK) goto out;
     }
-    if (response.http_status == 401 || response.http_status == 403) return CADDONS_ERR_DENIED;
-    if (response.http_status == 404) return CADDONS_ERR_NOT_FOUND;
-    if (response.http_status < 200 || response.http_status >= 300) return CADDONS_ERR_NETWORK;
-    if (!require_json) return CADDONS_OK;
+    if (response.http_status == 401 || response.http_status == 403) {
+        rc = CADDONS_ERR_DENIED;
+        goto out;
+    }
+    if (response.http_status == 404) {
+        rc = CADDONS_ERR_NOT_FOUND;
+        goto out;
+    }
+    if (response.http_status < 200 || response.http_status >= 300) {
+        rc = CADDONS_ERR_NETWORK;
+        goto out;
+    }
+    if (!require_json) {
+        rc = CADDONS_OK;
+        goto out;
+    }
     if (response.content_type && strncmp(response.content_type,
                                          "text/event-stream", 17u) == 0)
-        return CADDONS_ERR_UNSUPPORTED;
-    if (!content_type_is_json(response.content_type)) return CADDONS_ERR_PROTOCOL;
-    *json_out = parse_json_exact(response.response_body);
-    return *json_out ? CADDONS_OK : CADDONS_ERR_PARSE;
+        rc = CADDONS_ERR_UNSUPPORTED;
+    else if (!content_type_is_json(response.content_type))
+        rc = CADDONS_ERR_PROTOCOL;
+    else {
+        *json_out = parse_json_exact(response.response_body);
+        rc = *json_out ? CADDONS_OK : CADDONS_ERR_PARSE;
+    }
+out:
+    pthread_mutex_unlock(&bridge->mutex);
+    return rc;
 }
 
 static int serialize_request(const char *id, const char *method, cJSON *params,
@@ -541,12 +563,25 @@ int caddons_mcp_bridge_refresh(caddons_mcp_bridge_t *bridge, uint64_t deadline_m
 
 int caddons_mcp_bridge_stop(caddons_mcp_bridge_t *bridge)
 {
+    char prefix[CAGENT_ADDONS_MCP_SERVER_ID_SIZE + 2u];
+    uint64_t generation;
+    int rc = CADDONS_OK;
+
     if (!bridge) return CADDONS_ERR_INVALID;
     pthread_mutex_lock(&bridge->mutex);
     bridge->started = false;
     bridge->session_id[0] = '\0';
+    generation = bridge->generation;
+    bridge->generation = 0;
     pthread_mutex_unlock(&bridge->mutex);
-    return CADDONS_OK;
+    if (generation) {
+        if (snprintf(prefix, sizeof(prefix), "%s:", bridge->server_id) < 0)
+            return CADDONS_ERR_INTERNAL;
+        rc = caddons_remote_catalog_remove_source(bridge->catalog, CADDONS_TOOL_MCP,
+                                                  prefix, generation);
+        if (rc == CADDONS_ERR_NOT_FOUND) rc = CADDONS_OK;
+    }
+    return rc;
 }
 
 void caddons_mcp_bridge_destroy(caddons_mcp_bridge_t *bridge)

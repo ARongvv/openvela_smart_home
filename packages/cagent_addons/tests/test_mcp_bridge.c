@@ -156,8 +156,10 @@ static void test_start_discover_and_call(void)
     apply_all(catalog, agent);
     assert(agent_run_simple(agent, "weather", output, sizeof(output)) == AGENT_OK);
     assert(strcmp(output, "done") == 0 && fake.saw_tool_call);
-    agent_destroy(agent);
     assert(caddons_mcp_bridge_stop(bridge) == CADDONS_OK);
+    apply_all(catalog, agent);
+    assert(caddons_remote_catalog_list(catalog, tools, 2) == 0);
+    agent_destroy(agent);
     caddons_mcp_bridge_destroy(bridge);
     caddons_remote_catalog_destroy(catalog);
 }
