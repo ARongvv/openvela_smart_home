@@ -44,9 +44,9 @@
 
 ## 二、总体架构与职责
 
-首期采用“App + LAN Companion Bridge + openvela 网关”的三段式部署。Bridge 可运行在
-竞赛演示笔记本或树莓派；它是面向手机的 BFF（Backend for Frontend）和协议适配器，
-不是第二个 Agent。
+采用**云端中转**（对标米家/涂鸦等主流智能家居 App）：设备不直接暴露给手机，
+统一经云端服务器中转。云端部署在竞赛演示主机（Linux/树莓派），是手机的
+BFF（Backend for Frontend）与协议适配器，不是第二个 Agent。
 
 ```text
 Flutter Companion App
@@ -54,11 +54,12 @@ Flutter Companion App
   └─ WSS：设备状态和执行时间线事件
                     │
                     ▼
-LAN Companion Bridge
-  ├─ 手机配对、会话鉴权、限流、事件扇出
-  ├─ App 数据模型 ↔ 网关控制/事件接口 的适配
+云端中转服务器（演示主机，Linux）
+  ├─ 手机账号/会话鉴权、限流、事件扇出、离线推送
+  ├─ App 数据模型 ↔ 设备控制/事件接口 的适配
+  ├─ 状态缓存（短期快照）与事件缓冲
   └─ 不保存 LLM/MCP 凭据；不解释自然语言；不执行 policy
-                    │
+                    │  (设备↔云端的受控通道：HTTP/WS)
                     ▼
 openvela smart_home（唯一控制权）
   ├─ device_service：设备状态唯一来源、执行确认
@@ -68,29 +69,37 @@ openvela smart_home（唯一控制权）
   └─ LVGL：设备本地显示与本地控制
 ```
 
+与主流对照：米家/涂鸦为"手机→云端→设备"（本方案）；Home Assistant 为
+"手机→本地网关→设备"。本方案选择云端中转，便于远程访问、多手机一致与
+演示（手机无需与设备同局域网）。
+
 ### 2.1 控制权划分
 
 | 层 | 可以做 | 不可以做 |
 | --- | --- | --- |
 | App | 发出用户意图；渲染状态、结果和时间线 | 判定权限；伪造设备成功；访问远程工具/第三方 key |
-| Bridge | 验证手机会话；转发受限 App API；缓存短期快照；推送事件 | 自行控制设备；决定 AI 使用哪个 Tool；保存 MCP OAuth/API key |
-| openvela 应用层 | 执行控制；维护状态；调用 policy/cAGENT；产生日志事件 | 信任未鉴权的 App 请求 |
+| 云端 | 验证手机会话；转发受限 App API；缓存短期快照；推送事件；多手机扇出 | 自行控制设备；决定 AI 使用哪个 Tool；保存 MCP OAuth/API key |
+| openvela 应用层 | 执行控制；维护状态；调用 policy/cAGENT；产生日志事件 | 信任未鉴权的云端请求 |
 | cAGENT/addons | 推理、调用 Tool、访问 Node/MCP Server | 对手机暴露任意内部 Tool RPC |
 
 无论入口是 LVGL、App 手动控制还是 AI 对话，最终设备动作都必须经过同一个
 `device_service` 和同一个 policy 检查。只有设备执行成功或收到节点确认后，才发布
 `device.state_changed`。这能避免手机 UI 与 Agent 状态各自为政。
 
-这里的“同一 policy”指共用 smart_home 应用层规则引擎，不是让 App 手动命令
+这里的"同一 policy"指共用 smart_home 应用层规则引擎，不是让 App 手动命令
 伪造 `agent_tool_call_t` 进入 cAGENT。当前 `agent_set_policy_callback()` 只在工具执行链
 生效；实施 P0 时应将规则求值抽成 `smart_home_policy_evaluate_command()`，
 cAGENT policy callback 和 App/manual adapter 分别调用它，再统一进入 `device_service`。
 
 ### 2.2 对现有 smart_home 的最小改造
 
-当前本地工具和 LVGL 可直接读写模拟状态。接 App 前应先抽出应用层
-`device_service`，由它提供“查询状态、执行命令、运行场景、订阅事件”四类能力。
-现有工具回调、LVGL 回调和新建的 App Gateway Adapter 都只调用该服务。
+当前本地工具和 LVGL 可直接读写模拟状态。接云端前应先抽出应用层
+`device_service`，由它提供"查询状态、执行命令、运行场景、订阅事件"四类能力。
+现有工具回调、LVGL 回调和新建的 Cloud Gateway Adapter 都只调用该服务。
+
+设备端需新增一个**受控的对外接口**（供云端连接）：轻量 HTTP 服务提供
+`GET /snapshot`、`POST /command`、`GET /conversations`，或复用/扩展 Node
+gateway 的 WS。该接口只对云端开放（共享 token），不直接对手机暴露。
 
 这不是引入新的 cAGENT provider：`device_service` 是业务设备服务，Tool 只是它的
 AI 调用适配器。Node/MCP 的注册、调度与生命周期仍遵守 addons 设计文档。
@@ -123,7 +132,7 @@ mobile_app/
 ### 4.0 页面结构与设备端 LVGL 对齐
 
 App 的页面结构**参考设备端 LVGL 的三页面**(Panel / Chat / Settings,底部导航),
-保证"手机看到的就是设备屏上的",降低评审理解成本,也让 Bridge 的数据模型
+保证"手机看到的就是设备屏上的",降低评审理解成本,也让云端的数据模型
 直接复用设备端逻辑:
 
 | LVGL 页面(设备端) | App 页面(手机端) | 对应能力 |
@@ -161,7 +170,7 @@ App 端在 LVGL 三页基础上**增强手机特有能力**:跨设备快照、�
 
 对齐 LVGL 的 `smart_home_lvgl_settings.c`,但**只读为主**(配置决策仍在设备端):
 
-- **连接状态**:当前 Bridge/网关连接(对应 LVGL System Status)。
+- **连接状态**:当前云端/设备连接(对应 LVGL System Status)。
 - **模型信息(只读)**:当前后端(DeepSeek/Kimi/...)、模型名、host——显示设备端
   当前配置,不在 App 修改(避免手机改设备配置的安全面)。
 - **工具状态(只读)**:本地/Node/MCP 工具启用状态列表(对应 LVGL Tool Access),
@@ -188,8 +197,8 @@ App 端在 LVGL 三页基础上**增强手机特有能力**:跨设备快照、�
 保留最近一次快照并明确标记,绝不伪造成功。
 ## 五、App API v1
 
-Bridge 对 App 只暴露版本化、有限的 REST/WSS API。内部的固件通信可以是本地 TCP、HTTP
-或 message bus adapter，但不得把这种实现细节泄漏给 App。
+云端中转服务器对 App 只暴露版本化、有限的 REST/WSS API。内部的设备通信可以是
+本地 TCP、HTTP 或 message bus adapter，但不得把这种实现细节泄漏给 App。
 
 ### 5.1 REST
 
@@ -221,7 +230,7 @@ Bridge 对 App 只暴露版本化、有限的 REST/WSS API。内部的固件通�
 }
 ```
 
-`commandId` 和 `clientRequestId` 由 App 生成 UUID；Bridge 与网关至少缓存最近 5 分钟的
+`commandId` 和 `clientRequestId` 由 App 生成 UUID；云端与设备至少缓存最近 5 分钟的
 处理结果。同一个 ID 的重试必须返回原结果，不能重复开关设备或重复运行场景。
 
 ### 5.2 事件流
@@ -255,16 +264,18 @@ agent.run.started | agent.message | agent.action | agent.completed | agent.faile
 
 ### 6.1 最小安全基线
 
-1. 首次在可信 LAN 通过设备端二维码或一次性配对码建立 App 身份；token 存放 Android
-   Keystore（iOS 后续使用 Keychain），不写日志、不写截图。
-2. App → Bridge 生产形态使用 HTTPS/WSS；竞赛 LAN 若暂以明文调试，必须显式标注为
+1. **手机 ↔ 云端**：App 登录云端中转服务器获取会话 token（短期、可撤销）；token 存放
+   Android Keystore（iOS 后续使用 Keychain），不写日志、不写截图。竞赛演示可先简化
+   为共享配对码，但必须显式标注 demo-only。
+2. **云端 ↔ 设备**：设备端受控接口只接受云端连接（共享 token / mTLS），不直接暴露给
+   手机或公网。生产形态使用 HTTPS/WSS；竞赛 LAN 若暂以明文调试，必须显式标注为
    demo-only，且仍使用短期配对 token。不得把当前 Node 的 `ws://` 演示选择误用到手机 API。
-3. Bridge 认证后仍由网关 policy 作最终授权。当前 cAGENT 的
+3. 云端认证后仍由网关 policy 作最终授权。当前 cAGENT 的
    `REQUIRE_CONFIRM` 与 deny 等价，所以 MVP 对敏感动作直接拒绝并给出可理解
    原因；`confirmation_required` + App 二次确认是后续独立的确认协议，
    不列入当前 MVP 验收。
 4. API 仅允许本方案列出的资源和动作，设置请求大小、频率、并发 run、单个事件缓存上限。
-5. MCP token、LLM key、OpenClaw shared token 只存在其应在的设备受保护配置或受控网关配置中；
+5. MCP token、LLM key、OpenClaw shared token 只存在其应在的设备受保护配置或受控云端配置中；
    手机上的流量、存储和时间线均不包含它们。
 
 ### 6.2 状态一致性与故障恢复
@@ -278,7 +289,7 @@ agent.run.started | agent.message | agent.action | agent.completed | agent.faile
 | 阶段 | 交付物 | 验收标准 |
 | --- | --- | --- |
 | P0：状态收敛 | `device_service`、统一 policy 入口、结构化审计事件 | LVGL 与现有本地 Tool 操作同一设备时状态一致 |
-| P1：Bridge contract | mock Bridge、`/snapshot`、命令/场景 API、WSS 事件 | API contract 测试覆盖非法参数、重复 commandId、断线重连 |
+| P1：云端 contract | mock 云端、`/snapshot`、命令/场景 API、WSS 事件 | API contract 测试覆盖非法参数、重复 commandId、断线重连 |
 | P2：Flutter App | Android APK、三页面（Home/Chat/Settings 对齐 LVGL）+ 时间线、配对与离线状态 | 真机可查看快照并控制至少灯和空调；收到设备完成事件后才更新最终状态 |
 | P3：Agent/time line | AI 消息入口、run 事件关联、节点/MCP 结果映射 | 一条跨 Node 或 MCP 的 AI 指令可从手机完整追踪到最终状态 |
 | P4：演示固化 | README、架构图、录屏脚本、故障用例 | 90 秒内完成正常控制、场景、AI 调用及一次节点离线失败演示 |
