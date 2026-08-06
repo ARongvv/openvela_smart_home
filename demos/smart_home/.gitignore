@@ -8,6 +8,8 @@ CODEBUDDY.md
 
 # Runtime secrets must never be committed. The tracked file is only a template.
 config/secrets.json
+# Runtime MCP server config (may reference ${VAR} from secrets; deploy-time file).
+config/mcp_bridge.json
 
 
 demos/smart_home/docs/espidf-iot-contest-proposal.md

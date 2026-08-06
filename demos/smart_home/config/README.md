@@ -88,13 +88,17 @@ backend/provider，绝不能回退到源码或模板中的默认值。
 allowlist，最多 4 项；每项必须给出稳定 `name`、风险 `read_only` / `side_effect` /
 `dangerous` 与 100–60000 ms 的 `timeout_ms`。MVP 演示只应配置 `read_only` 工具。
 
-运行期文件中的 `mcp_bridge` 最小形态如下；QEMU 的 `10.0.2.2` 仅表示宿主机，真实设备
-必须换成受控服务的地址。`scheme` 为 `http`（明文，仅限 QEMU/隔离 LAN）或 `https`
-（TLS，经 cAGENT runtime 的 mbedTLS 复用；当前为 VERIFY_OPTIONAL 演示级证书校验）。
-`headers` 为附加自定义 header（如彩云天气的 `X-Caiyun-API-Key`），每个值需为字符串：
+MCP bridge 配置拆为两个文件：**非敏感 server 配置**（`/data/smart_home/mcp_bridge.json`，
+可进 git）与**敏感 header 值**（`/data/smart_home/secrets.json`，不提交）。
+`headers` 中的值若以 `${VAR}` 形式引用，则从 secrets 的
+`mcp_bridge.header_values.<VAR>` 解析真实值（如 `${CAIYUN_KEY}`）。
+
+`scheme` 为 `http`（明文，仅限 QEMU/隔离 LAN）或 `https`（TLS，经 cAGENT runtime
+的 mbedTLS 复用；当前为 VERIFY_OPTIONAL 演示级证书校验）。`mcp_bridge.json` 示例：
 
 ```json
 {
+  "version": 1,
   "mcp_bridge": {
     "scheme": "https",
     "host": "mcp-weather.caiyunapp.com",
@@ -102,13 +106,20 @@ allowlist，最多 4 项；每项必须给出稳定 `name`、风险 `read_only` 
     "path": "/mcp",
     "server_id": "caiyun",
     "authorization": "",
-    "headers": {
-      "X-Caiyun-API-Key": "replace-with-caiyun-key"
-    },
+    "headers": { "X-Caiyun-API-Key": "${CAIYUN_KEY}" },
     "tools": [
-      {"name": "get_realtime_weather", "risk": "read_only", "timeout_ms": 5000}
+      {"name": "get_realtime_weather", "risk": "read_only", "timeout_ms": 10000}
     ]
   }
+}
+```
+
+对应 secrets.json：
+
+```json
+{
+  "version": 1,
+  "mcp_bridge": { "header_values": { "CAIYUN_KEY": "replace-with-caiyun-key" } }
 }
 ```
 

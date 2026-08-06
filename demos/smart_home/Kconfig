@@ -88,19 +88,31 @@ config SMART_HOME_MCP_BRIDGE
     select CAGENT_ADDONS_MCP
     help
       Connect smart_home directly to one configured standard MCP Server.
-      Endpoint, optional Authorization value, and exact tool allowlist are
-      loaded from SMART_HOME_MCP_BRIDGE_SECRETS_PATH. Plain HTTP is intended
-      only for the Goldfish/QEMU or isolated-LAN MVP.
+      Non-sensitive endpoint/tool config comes from
+      SMART_HOME_MCP_BRIDGE_CONFIG_PATH; sensitive header values (e.g. API
+      keys) are referenced as ${VAR} and resolved from
+      SMART_HOME_MCP_BRIDGE_SECRETS_PATH.
 
 if SMART_HOME_MCP_BRIDGE
 
+config SMART_HOME_MCP_BRIDGE_CONFIG_PATH
+    string "MCP bridge server config JSON path"
+    default "/data/smart_home/mcp_bridge.json"
+    help
+      Version 1 JSON describing the MCP server: scheme (http/https), host,
+      port, path, server_id, optional authorization, headers (values may be
+      ${VAR} placeholders resolved from secrets) and the tool allowlist.
+      The bridge is disabled when this file is absent, malformed, or its
+      allowlist is empty.
+
 config SMART_HOME_MCP_BRIDGE_SECRETS_PATH
-    string "MCP bridge configuration JSON path"
+    string "MCP bridge secrets JSON path"
     default "/data/smart_home/secrets.json"
     help
-      Version 1 secrets JSON containing mcp_bridge.host, port, path,
-      server_id, optional authorization and the allowed tools. The bridge is
-      disabled when this file is absent, malformed, or its allowlist is empty.
+      Version 1 secrets JSON containing mcp_bridge.header_values used to
+      resolve ${VAR} placeholders in the server config. The bridge is
+      disabled when the config file is absent, malformed, or its allowlist
+      is empty.
 
 config SMART_HOME_MCP_BRIDGE_REQUIRED
     bool "Require MCP bridge during smart_home startup"

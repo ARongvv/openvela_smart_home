@@ -185,6 +185,7 @@ static int load_settings(smart_home_mcp_settings_t *settings)
     cJSON *version;
     cJSON *tools;
     cJSON *tool;
+    cJSON *secrets_root = NULL;
     const char *end = NULL;
     size_t length = 0u;
     size_t index = 0u;
@@ -195,7 +196,24 @@ static int load_settings(smart_home_mcp_settings_t *settings)
     }
     memset(settings, 0, sizeof(*settings));
     memset(buffer, 0, sizeof(buffer));
+
+    /* ① 先读 secrets.json 的 mcp_bridge.header_values（敏感值表，用于 ${VAR} 替换） */
     rc = read_file(CONFIG_SMART_HOME_MCP_BRIDGE_SECRETS_PATH,
+                   buffer, sizeof(buffer), &length);
+    if (rc == CADDONS_OK) {
+        const char *secrets_end = NULL;
+
+        secrets_root = cJSON_ParseWithLengthOpts(buffer, length, &secrets_end, 0);
+        if (!secrets_root || !cJSON_IsObject(secrets_root) || !secrets_end
+            || !only_whitespace(secrets_end, buffer + length)) {
+            cJSON_Delete(secrets_root);
+            secrets_root = NULL;
+        }
+    }
+    memset(buffer, 0, sizeof(buffer));
+
+    /* ② 读 mcp_bridge.json（非敏感 server 配置） */
+    rc = read_file(CONFIG_SMART_HOME_MCP_BRIDGE_CONFIG_PATH,
                    buffer, sizeof(buffer), &length);
     if (rc != CADDONS_OK) {
         goto out;
@@ -251,7 +269,9 @@ static int load_settings(smart_home_mcp_settings_t *settings)
             }
         }
 
-        /* headers: 附加自定义 header（如 X-Caiyun-API-Key），拼成 "Name: value\r\n" */
+        /* headers: 附加自定义 header（如 X-Caiyun-API-Key），拼成 "Name: value\r\n"。
+         * 值若以 ${ 开头（如 ${CAIYUN_KEY}）→ 从 secrets 的
+         * mcp_bridge.header_values.<名> 解析真实值。 */
         {
             cJSON *headers = cJSON_GetObjectItemCaseSensitive(bridge, "headers");
             cJSON *header_item;
@@ -265,6 +285,7 @@ static int load_settings(smart_home_mcp_settings_t *settings)
                 cJSON_ArrayForEach(header_item, headers) {
                     const char *name = header_item->string;
                     const char *value;
+                    char resolved[128];
 
                     if (!name || !name[0] || contains_header_control(name)) {
                         rc = CADDONS_ERR_INVALID;
@@ -274,6 +295,48 @@ static int load_settings(smart_home_mcp_settings_t *settings)
                     if (!value || contains_header_control(value)) {
                         rc = CADDONS_ERR_INVALID;
                         goto out;
+                    }
+                    /* ${VAR} → secrets.mcp_bridge.header_values.VAR */
+                    if (value[0] == '$' && value[1] == '{') {
+                        const char *var_name = value + 2;
+                        const char *var_end = strchr(var_name, '}');
+                        cJSON *header_values = NULL;
+                        cJSON *resolved_item = NULL;
+
+                        if (!var_end || var_end == var_name) {
+                            rc = CADDONS_ERR_INVALID;
+                            goto out;
+                        }
+                        if (secrets_root) {
+                            cJSON *secrets_bridge = cJSON_GetObjectItemCaseSensitive(
+                                secrets_root, "mcp_bridge");
+                            if (secrets_bridge) {
+                                header_values = cJSON_GetObjectItemCaseSensitive(
+                                    secrets_bridge, "header_values");
+                            }
+                        }
+                        if (header_values) {
+                            char var_key[96];
+                            size_t var_len = (size_t)(var_end - var_name);
+
+                            if (var_len >= sizeof(var_key)) {
+                                rc = CADDONS_ERR_LIMIT;
+                                goto out;
+                            }
+                            memcpy(var_key, var_name, var_len);
+                            var_key[var_len] = '\0';
+                            resolved_item = cJSON_GetObjectItemCaseSensitive(
+                                header_values, var_key);
+                        }
+                        if (!resolved_item || !cJSON_IsString(resolved_item)
+                            || !resolved_item->valuestring[0]
+                            || contains_header_control(resolved_item->valuestring)
+                            || strlen(resolved_item->valuestring) >= sizeof(resolved)) {
+                            rc = CADDONS_ERR_INVALID;
+                            goto out;
+                        }
+                        strcpy(resolved, resolved_item->valuestring);
+                        value = resolved;
                     }
                     if (append_format(settings->extra_headers,
                                       sizeof(settings->extra_headers), &used,
@@ -334,6 +397,7 @@ static int load_settings(smart_home_mcp_settings_t *settings)
 
 out:
     cJSON_Delete(root);
+    cJSON_Delete(secrets_root);
     secure_clear(buffer, sizeof(buffer));
     if (rc != CADDONS_OK) {
         secure_clear(settings, sizeof(*settings));
