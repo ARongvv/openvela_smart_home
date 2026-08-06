@@ -764,7 +764,6 @@ int smart_home_device_state_from_json(smart_home_state_t *state,
     const cJSON *env;
     const cJSON *item;
     smart_home_state_t tmp;
-    int i;
 
     if (!state || !root || !cJSON_IsObject(root)) {
         return AGENT_ERROR_INVALID;
