@@ -27,3 +27,8 @@ Thumbs.db
 /demos/sensor_node/tests/build/
 /build/
 /demos/smart_home/tests/build/
+
+
+
+demos/sensor_node/living_fan.json
+demos/sensor_node/living_sensor.json
