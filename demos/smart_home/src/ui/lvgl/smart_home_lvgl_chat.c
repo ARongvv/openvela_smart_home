@@ -691,6 +691,10 @@ void smart_home_lvgl_chat_send_text(smart_home_lvgl_t *ui, const char *text)
         return;
     }
 
+#ifdef CONFIG_SMART_HOME_DEMO_DEBUG_LOG
+    printf("[chat] user: %.200s\n", text);
+#endif
+
     /* Clear trace card state so a new card is created for this turn.
      * The old card stays in the chat history as a record of previous
      * tool calls — only the pointers are reset. */

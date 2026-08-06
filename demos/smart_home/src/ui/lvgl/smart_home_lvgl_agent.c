@@ -43,6 +43,11 @@ static void agent_done_async_cb(void *data)
 
     if (ui) {
         ui->request_inflight = 0;
+#ifdef CONFIG_SMART_HOME_DEMO_DEBUG_LOG
+        printf("[agent] reply(%d): %.200s\n",
+               done->ret,
+               done->output[0] ? done->output : "(empty)");
+#endif
         if (done->ret == AGENT_OK) {
             smart_home_lvgl_finish_thinking(ui);
             smart_home_lvgl_append_msg_bubble(ui, done->output, 0);
@@ -205,6 +210,15 @@ void smart_home_lvgl_event_cb(const agent_event_t *event, void *user_data)
     if (!ui || !event) {
         return;
     }
+
+#ifdef CONFIG_SMART_HOME_DEMO_DEBUG_LOG
+    printf("[agent_event] type=%d iter=%u err=%d tool=%s msg=%s\n",
+           (int)event->type,
+           event->iteration,
+           event->error_code,
+           event->tool_name ? event->tool_name : "-",
+           event->message ? event->message : "-");
+#endif
 
     payload = (ui_event_payload_t *)calloc(1, sizeof(*payload));
     if (!payload) {

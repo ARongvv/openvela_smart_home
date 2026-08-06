@@ -12,6 +12,14 @@ config SMART_HOME_DEMO
 
 if SMART_HOME_DEMO
 
+config SMART_HOME_DEMO_DEBUG_LOG
+    bool "Enable smart_home debug logging"
+    default y
+    help
+      Print user input, agent replies, tool-call events and LVGL lifecycle
+      steps to the console. Useful for debugging on QEMU; disable to reduce
+      output in production.
+
 config SMART_HOME_DEMO_STACKSIZE
     int "Smart home demo task stack size"
     default 32768
@@ -132,6 +140,50 @@ config SMART_HOME_MCP_BRIDGE_DISCOVERY_STACKSIZE
       network I/O never delays the LVGL first screen. mbedTLS plus bounded
       response parsing does not fit the default pthread stack. Use 65536
       while diagnosing TLS stack usage on memory-rich targets.
+
+endif
+
+config SMART_HOME_MCP_PROBE
+    bool "MCP device-side probe"
+    default n
+    select CAGENT
+    select CAGENT_ADDONS
+    select CAGENT_ADDONS_MCP
+    select CAGENT_RUNTIME_OPENVELA_DEFAULTS
+    select CAGENT_RUNTIME_OPENVELA_TLS
+    help
+      Build the mcp_probe NSH application. It reuses the smart_home MCP
+      bridge but starts no LVGL, Node gateway, model provider, or local tools.
+      Use it to isolate DNS/TLS/HTTP/MCP discovery and catalog mutation.
+
+if SMART_HOME_MCP_PROBE
+
+config SMART_HOME_MCP_PROBE_STACKSIZE
+    int "MCP probe main task stack size"
+    default 32768
+    range 8192 65536
+
+config SMART_HOME_MCP_PROBE_PRIORITY
+    int "MCP probe task priority"
+    default 100
+
+config SMART_HOME_MCP_PROBE_TIMEOUT_MS
+    int "MCP probe discovery timeout in ms"
+    default 30000
+    range 1000 120000
+
+config SMART_HOME_MCP_PROBE_CONFIG_PATH
+    string "MCP probe server config JSON path"
+    default "/data/smart_home/mcp_bridge.json"
+
+config SMART_HOME_MCP_PROBE_SECRETS_PATH
+    string "MCP probe secrets JSON path"
+    default "/data/smart_home/secrets.json"
+
+config SMART_HOME_MCP_PROBE_HTTP_HEADER_SIZE
+    int "MCP probe HTTP response header buffer size"
+    default 2048
+    range 512 4096
 
 endif
 

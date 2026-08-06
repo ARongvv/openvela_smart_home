@@ -137,6 +137,9 @@ int smart_home_lvgl_run(smart_home_agent_app_t *app,
 #endif
 
     lv_init();
+#ifdef CONFIG_SMART_HOME_DEMO_DEBUG_LOG
+    printf("[lvgl] lv_init done\n");
+#endif
     smart_home_lvgl_style_init();
     lv_nuttx_dsc_init(&info);
 
@@ -168,14 +171,23 @@ int smart_home_lvgl_run(smart_home_agent_app_t *app,
 
     ui = smart_home_lvgl_init(app);
     if (!ui) {
+#ifdef CONFIG_SMART_HOME_DEMO_DEBUG_LOG
+        printf("[lvgl] ui init FAILED\n");
+#endif
         lv_nuttx_deinit(&result);
         smart_home_lvgl_style_deinit();
         lv_deinit();
         return AGENT_ERROR_NOMEM;
     }
+#ifdef CONFIG_SMART_HOME_DEMO_DEBUG_LOG
+    printf("[lvgl] ui init done\n");
+#endif
 
     agent_set_event_callback(app->agent, smart_home_lvgl_event_cb, ui);
     smart_home_lvgl_show(ui);
+#ifdef CONFIG_SMART_HOME_DEMO_DEBUG_LOG
+    printf("[lvgl] show done, entering run loop\n");
+#endif
 
     if (initial_input && initial_input[0]) {
         ui->active_tab = SMART_HOME_TAB_CHAT;
@@ -190,6 +202,9 @@ int smart_home_lvgl_run(smart_home_agent_app_t *app,
         uint32_t idle = lv_timer_handler();
         usleep((idle ? idle : 1) * 1000);
     }
+#endif
+#ifdef CONFIG_SMART_HOME_DEMO_DEBUG_LOG
+    printf("[lvgl] run loop exited\n");
 #endif
 
     smart_home_lvgl_deinit(ui);
