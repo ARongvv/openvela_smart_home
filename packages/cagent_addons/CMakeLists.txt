@@ -46,11 +46,19 @@ if(COMMAND nuttx_add_library)
             )
         endif()
 
-        # Glue layer: requires CAGENT
+        # Glue layer: requires CAGENT.  MCP and Node gateway share the
+        # remote-tool catalog, but either module may be enabled on its own.
+        if(CONFIG_CAGENT_ADDONS_NODE_GATEWAY OR CONFIG_CAGENT_ADDONS_MCP)
+            list(APPEND CADDONS_SOURCES src/glue/remote_tool.c)
+            target_compile_definitions(nuttx INTERFACE
+                CAGENT_ADDONS_MAX_MCP_TOOLS=${CONFIG_CAGENT_ADDONS_MAX_MCP_TOOLS}
+                CAGENT_ADDONS_MAX_REMOTE_TOOLS=${CONFIG_CAGENT_ADDONS_MAX_REMOTE_TOOLS}
+            )
+        endif()
+
         if(CONFIG_CAGENT_ADDONS_NODE_GATEWAY)
             list(APPEND CADDONS_SOURCES
                 src/node/node_gateway.c
-                src/glue/remote_tool.c
             )
             target_compile_definitions(nuttx INTERFACE
                 CAGENT_ADDONS_MAX_NODES=${CONFIG_CAGENT_ADDONS_MAX_NODES}
@@ -58,7 +66,6 @@ if(COMMAND nuttx_add_library)
                 CAGENT_ADDONS_INVOKE_TIMEOUT_MS=${CONFIG_CAGENT_ADDONS_INVOKE_TIMEOUT_MS}
                 CAGENT_ADDONS_GATEWAY_STACK_SIZE=${CONFIG_CAGENT_ADDONS_GATEWAY_STACK_SIZE}
                 CAGENT_ADDONS_MAX_NODE_TOOLS=${CONFIG_CAGENT_ADDONS_MAX_NODE_TOOLS}
-                CAGENT_ADDONS_MAX_REMOTE_TOOLS=${CONFIG_CAGENT_ADDONS_MAX_REMOTE_TOOLS}
             )
         endif()
 
@@ -66,8 +73,7 @@ if(COMMAND nuttx_add_library)
             list(APPEND CADDONS_SOURCES src/mcp/mcp_bridge.c)
             target_compile_definitions(nuttx INTERFACE
                 CAGENT_ADDONS_MCP_RESPONSE_BUF_SIZE=${CONFIG_CAGENT_ADDONS_MCP_RESPONSE_BUF_SIZE}
-                CAGENT_ADDONS_MAX_MCP_TOOLS=${CONFIG_CAGENT_ADDONS_MAX_MCP_TOOLS}
-                CAGENT_ADDONS_MAX_REMOTE_TOOLS=${CONFIG_CAGENT_ADDONS_MAX_REMOTE_TOOLS}
+                CAGENT_ADDONS_MCP_PROTOCOL_VERSION=\"${CONFIG_CAGENT_ADDONS_MCP_PROTOCOL_VERSION}\"
             )
         endif()
 
@@ -94,6 +100,7 @@ project(cagent_addons VERSION 0.1.0 LANGUAGES C)
 option(CADDONS_NODE "Build the OpenClaw Node protocol layer" ON)
 option(CADDONS_NODE_CLIENT "Build the node-role client" ON)
 option(CADDONS_GATEWAY "Build the Node gateway and cAGENT glue" OFF)
+option(CADDONS_MCP "Build the standard MCP client and cAGENT glue" OFF)
 option(CADDONS_BUILD_TESTS "Build host-side unit tests" OFF)
 
 set(CADDONS_MAX_NODE_COMMANDS 8 CACHE STRING "Maximum commands per node")
@@ -120,10 +127,7 @@ if(CADDONS_NODE_CLIENT)
     list(APPEND CADDONS_SOURCES src/node/node_client.c)
 endif()
 
-if(CADDONS_GATEWAY)
-    if(NOT CADDONS_NODE)
-        message(FATAL_ERROR "CADDONS_GATEWAY requires CADDONS_NODE")
-    endif()
+if(CADDONS_GATEWAY OR CADDONS_MCP)
     if(NOT EXISTS "${CADDONS_CAGENT_DIR}/CMakeLists.txt")
         message(FATAL_ERROR "cAGENT not found; set CADDONS_CAGENT_DIR")
     endif()
@@ -133,15 +137,23 @@ if(CADDONS_GATEWAY)
     set(CAGENT_MODEL_OPENAI OFF CACHE BOOL "OpenAI model is not needed by addon tests" FORCE)
     set(CAGENT_MODEL_OPENAI_COMPAT OFF CACHE BOOL "OpenAI alias is not needed" FORCE)
     add_subdirectory("${CADDONS_CAGENT_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/cagent")
-    list(APPEND CADDONS_SOURCES
-        src/node/node_gateway.c
-        src/glue/remote_tool.c
-    )
+    list(APPEND CADDONS_SOURCES src/glue/remote_tool.c)
+endif()
+
+if(CADDONS_GATEWAY)
+    if(NOT CADDONS_NODE)
+        message(FATAL_ERROR "CADDONS_GATEWAY requires CADDONS_NODE")
+    endif()
+    list(APPEND CADDONS_SOURCES src/node/node_gateway.c)
+endif()
+
+if(CADDONS_MCP)
+    list(APPEND CADDONS_SOURCES src/mcp/mcp_bridge.c)
 endif()
 
 add_library(cagent_addons STATIC ${CADDONS_SOURCES})
 
-if(CADDONS_NODE)
+if(CADDONS_NODE OR CADDONS_GATEWAY OR CADDONS_MCP)
     if(NOT EXISTS "${CADDONS_CJSON_DIR}/cJSON.c" OR
        NOT EXISTS "${CADDONS_CJSON_DIR}/cJSON.h")
         message(FATAL_ERROR "cJSON not found; set CADDONS_CJSON_DIR")
@@ -165,12 +177,12 @@ target_compile_definitions(cagent_addons
         CAGENT_ADDONS_RECV_BUF_SIZE=${CADDONS_RECV_BUF_SIZE}
 )
 
-if(CADDONS_NODE OR CADDONS_GATEWAY)
+if(CADDONS_NODE OR CADDONS_GATEWAY OR CADDONS_MCP)
     find_package(Threads REQUIRED)
     target_link_libraries(cagent_addons PUBLIC Threads::Threads)
 endif()
 
-if(CADDONS_GATEWAY)
+if(CADDONS_GATEWAY OR CADDONS_MCP)
     target_link_libraries(cagent_addons PUBLIC cagent)
 endif()
 

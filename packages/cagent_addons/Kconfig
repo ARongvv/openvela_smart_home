@@ -43,13 +43,15 @@ config CAGENT_ADDONS_NODE_GATEWAY
       into a cAGENT agent as node_<id>_<command>, dispatches invokes.
 
 config CAGENT_ADDONS_MCP
-    bool "MCP gateway bridge client"
+    bool "Standard MCP Streamable HTTP client"
     default n
     depends on CAGENT
+    select NETUTILS_CJSON
     help
-      Thin HTTP RPC client toward a host-side MCP gateway
-      (scripts/mcp_gateway.py). Registers allowlisted external tools
-      into a cAGENT agent as mcp_<server>_<tool>.
+      Standard MCP Streamable HTTP tools-only client. Connects directly
+      to one configured MCP Server, runs initialize/tools/list/tools/call,
+      and registers allowlisted external tools into cAGENT as
+      mcp_<server>_<tool>. Does not support stdio, SSE streams or OAuth.
 
 endmenu
 
@@ -126,6 +128,14 @@ config CAGENT_ADDONS_MCP_RESPONSE_BUF_SIZE
     default 4096
     range 512 16384
     depends on CAGENT_ADDONS_MCP
+
+config CAGENT_ADDONS_MCP_PROTOCOL_VERSION
+    string "MCP protocol version"
+    default "2025-03-26"
+    depends on CAGENT_ADDONS_MCP
+    help
+      Dated protocol version used by the direct MCP Client Profile.
+      Changing this requires matching JSON-RPC fixtures and server tests.
 
 config CAGENT_ADDONS_MAX_NODE_TOOLS
     int "Maximum globally registered Node tools"

@@ -1,4 +1,11 @@
 /* SPDX-License-Identifier: Apache-2.0 */
+/**
+ * Standard MCP Streamable HTTP tools-only client.
+ *
+ * The bridge uses MCP JSON-RPC directly; it does not use a private sidecar
+ * protocol.  The application supplies bounded HTTP I/O so this module stays
+ * independent of a particular NuttX/TLS transport implementation.
+ */
 #pragma once
 
 #include <stddef.h>
@@ -12,27 +19,61 @@ extern "C" {
 
 typedef struct caddons_mcp_bridge caddons_mcp_bridge_t;
 
+#define CAGENT_ADDONS_MCP_DEFAULT_PATH "/mcp"
+#ifndef CAGENT_ADDONS_MCP_PROTOCOL_VERSION
+#define CAGENT_ADDONS_MCP_PROTOCOL_VERSION "2025-03-26"
+#endif
+#define CAGENT_ADDONS_MCP_HOST_SIZE 255u
+#define CAGENT_ADDONS_MCP_PATH_SIZE 96u
+#define CAGENT_ADDONS_MCP_SERVER_ID_SIZE 32u
+#define CAGENT_ADDONS_MCP_PROTOCOL_VERSION_SIZE 16u
+#define CAGENT_ADDONS_MCP_SESSION_ID_SIZE 128u
+#define CAGENT_ADDONS_MCP_AUTHORIZATION_SIZE 320u
+
+typedef struct {
+    const char *method;
+    const char *host;
+    uint16_t port;
+    const char *path;
+    const char *authorization;
+    const char *mcp_protocol_version;
+    const char *mcp_session_id;
+    const char *request_body;
+    uint64_t deadline_ms;
+} caddons_http_request_t;
+
+typedef struct {
+    int http_status;
+    const char *content_type;
+    const char *mcp_session_id;
+    char *response_body;
+    size_t response_size;
+    size_t response_len;
+} caddons_http_response_t;
+
+/* The callback owns no request strings. response_body is supplied by bridge. */
 typedef int (*caddons_http_request_fn)(void *http_context,
-                                       const char *method,
-                                       const char *host,
-                                       uint16_t port,
-                                       const char *path,
-                                       const char *authorization,
-                                       const char *request_body,
-                                       uint64_t deadline_ms,
-                                       int *http_status,
-                                       char *response_body,
-                                       size_t response_size,
-                                       size_t *response_len);
+                                       const caddons_http_request_t *request,
+                                       caddons_http_response_t *response);
+
+typedef struct {
+    const char *name;
+    caddons_tool_risk_t risk;
+    uint32_t timeout_ms;
+} caddons_mcp_tool_policy_t;
 
 typedef struct {
     const char *host;
     uint16_t port;
-    const char *service_token;
+    const char *path;
+    const char *server_id;
+    const char *protocol_version;
+    const char *authorization;
+    const caddons_mcp_tool_policy_t *tool_policies;
+    size_t tool_policy_count;
     caddons_remote_catalog_t *catalog;
     caddons_http_request_fn http_request;
     void *http_context;
-    uint32_t refresh_interval_ms;
     uint32_t request_timeout_ms;
 } caddons_mcp_bridge_config_t;
 

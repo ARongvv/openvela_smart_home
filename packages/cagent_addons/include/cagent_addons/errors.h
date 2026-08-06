@@ -22,6 +22,7 @@ typedef enum {
     CADDONS_ERR_NOT_FOUND = -11,
     CADDONS_ERR_NOMEM = -12,
     CADDONS_ERR_INTERNAL = -13,
+    CADDONS_ERR_UNSUPPORTED = -14,
 } caddons_error_t;
 
 const char *caddons_error_code(int error);

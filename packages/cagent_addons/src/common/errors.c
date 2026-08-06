@@ -18,6 +18,7 @@ const char *caddons_error_code(int error)
     case CADDONS_ERR_BUSY: return "busy";
     case CADDONS_ERR_NOT_FOUND: return "not_found";
     case CADDONS_ERR_NOMEM: return "nomem";
+    case CADDONS_ERR_UNSUPPORTED: return "unsupported";
     default: return "internal";
     }
 }
