@@ -477,7 +477,7 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
         remaining_ms = deadline_ms ? ov_tls_remaining_ms(deadline_ms) :
                        effective_timeout_ms;
         if (remaining_ms == 0u
-            || ov_tls_wait_fd(&ctx->net,
+            || ov_tls_wait_fd(ctx,
                               ret == MBEDTLS_ERR_SSL_WANT_READ ? POLLIN : POLLOUT,
                               remaining_ms) != 0) {
             ov_tls_diag("TLS handshake timeout after %u ms", effective_timeout_ms);
