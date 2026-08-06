@@ -76,7 +76,7 @@
 #define SMART_HOME_MCP_SECRETS_VERSION 1
 #define SMART_HOME_MCP_SECRETS_MAX_SIZE 4096u
 
-#ifdef SMART_HOME_MCP_PROBE_DIAG
+#if defined(SMART_HOME_MCP_PROBE_DIAG) || defined(CONFIG_SMART_HOME_MCP_PROBE)
 static void probe_diag(const char *format, ...)
 {
     va_list arguments;
@@ -1026,6 +1026,7 @@ static void *mutation_worker(void *argument)
              * also queues removal of tools from a previous successful
              * discovery before the new catalog is imported. */
             (void)caddons_mcp_bridge_stop(bridge->bridge);
+            probe_diag("calling cagent MCP initialize/tools/list");
             discovery_rc = caddons_mcp_bridge_start(bridge->bridge);
 
             if (discovery_rc == CADDONS_OK) {
