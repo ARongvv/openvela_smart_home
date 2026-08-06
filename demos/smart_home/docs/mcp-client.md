@@ -84,6 +84,26 @@ allowlist 是设备 policy：Server 即使发布其他工具也不会注册。`a
 
 ## 3. QEMU fake server
 
+### 3.1 独立协议探针
+
+如果需要排除 LVGL、Node gateway 或模型线程，使用独立的 `mcp_probe` 应用。它与
+smart_home 共用同一份 `smart_home_mcp_bridge.c`，但只执行 MCP 发现：
+
+```bash
+ln -sfnT ../../openvela_smarthome/demos/mcp_probe packages/demos/mcp_probe
+```
+
+Goldfish 启动后在 NSH 执行：
+
+```sh
+mcp_probe
+```
+
+`PASS` 表示 DNS/TLS（或 plain HTTP）、MCP initialize/tools/list 以及 catalog mutation
+均完成；`FAIL` 后的 `state`、`error` 和 `request` 用于定位失败阶段。该应用不依赖
+LVGL 首屏，因此可以先验证设备到 MCP Server 的直连链路，再回到 Settings 页验证
+smart_home 集成。
+
 在宿主机启动仓库自带、符合相同 Profile 的 fake server：
 
 ```bash

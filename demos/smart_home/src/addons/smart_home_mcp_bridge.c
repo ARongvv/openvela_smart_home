@@ -33,6 +33,42 @@
 /* 复用 cAGENT 的 mbedTLS TLS 连接封装（ov_tls_connect/read/write/free） */
 #include "runtime_openvela.h"
 
+#ifndef CONFIG_SMART_HOME_MCP_BRIDGE_CONFIG_PATH
+#ifdef CONFIG_SMART_HOME_MCP_PROBE_CONFIG_PATH
+#define CONFIG_SMART_HOME_MCP_BRIDGE_CONFIG_PATH \
+    CONFIG_SMART_HOME_MCP_PROBE_CONFIG_PATH
+#else
+#define CONFIG_SMART_HOME_MCP_BRIDGE_CONFIG_PATH "/data/smart_home/mcp_bridge.json"
+#endif
+#endif
+
+#ifndef CONFIG_SMART_HOME_MCP_BRIDGE_SECRETS_PATH
+#ifdef CONFIG_SMART_HOME_MCP_PROBE_SECRETS_PATH
+#define CONFIG_SMART_HOME_MCP_BRIDGE_SECRETS_PATH \
+    CONFIG_SMART_HOME_MCP_PROBE_SECRETS_PATH
+#else
+#define CONFIG_SMART_HOME_MCP_BRIDGE_SECRETS_PATH "/data/smart_home/secrets.json"
+#endif
+#endif
+
+#ifndef CONFIG_SMART_HOME_MCP_BRIDGE_HTTP_HEADER_SIZE
+#ifdef CONFIG_SMART_HOME_MCP_PROBE_HTTP_HEADER_SIZE
+#define CONFIG_SMART_HOME_MCP_BRIDGE_HTTP_HEADER_SIZE \
+    CONFIG_SMART_HOME_MCP_PROBE_HTTP_HEADER_SIZE
+#else
+#define CONFIG_SMART_HOME_MCP_BRIDGE_HTTP_HEADER_SIZE 2048
+#endif
+#endif
+
+#ifndef CONFIG_SMART_HOME_MCP_BRIDGE_DISCOVERY_STACKSIZE
+#ifdef CONFIG_SMART_HOME_MCP_PROBE_STACKSIZE
+#define CONFIG_SMART_HOME_MCP_BRIDGE_DISCOVERY_STACKSIZE \
+    CONFIG_SMART_HOME_MCP_PROBE_STACKSIZE
+#else
+#define CONFIG_SMART_HOME_MCP_BRIDGE_DISCOVERY_STACKSIZE 65536
+#endif
+#endif
+
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
 #endif
@@ -932,6 +968,7 @@ static void *mutation_worker(void *argument)
 
     for (;;) {
         int rc;
+        int discovery_rc = CADDONS_OK;
         bool discover = false;
 
         do {
@@ -956,24 +993,39 @@ static void *mutation_worker(void *argument)
              * also queues removal of tools from a previous successful
              * discovery before the new catalog is imported. */
             (void)caddons_mcp_bridge_stop(bridge->bridge);
-            rc = caddons_mcp_bridge_start(bridge->bridge);
+            discovery_rc = caddons_mcp_bridge_start(bridge->bridge);
 
-            pthread_mutex_lock(&bridge->state_mutex);
-            bridge->discovery_error = (rc == CADDONS_OK) ? 0 : rc;
-            bridge->state = (rc == CADDONS_OK) ? SMART_HOME_MCP_STATE_READY
-                                               : SMART_HOME_MCP_STATE_FAILED;
-            pthread_mutex_unlock(&bridge->state_mutex);
-
-            if (rc == CADDONS_OK) {
+            if (discovery_rc == CADDONS_OK) {
                 syslog(LOG_INFO, "smart_home: MCP discovery succeeded\n");
             } else {
-                syslog(LOG_ERR, "smart_home: MCP discovery failed: %d\n", rc);
+                syslog(LOG_ERR, "smart_home: MCP discovery failed: %d\n",
+                       discovery_rc);
             }
+
+            pthread_mutex_lock(&bridge->state_mutex);
+            bridge->discovery_error = discovery_rc == CADDONS_OK
+                ? 0 : discovery_rc;
+            pthread_mutex_unlock(&bridge->state_mutex);
         }
 
         rc = apply_pending_mutations(bridge);
         if (rc != CADDONS_OK && rc != CADDONS_ERR_NOT_FOUND) {
+            pthread_mutex_lock(&bridge->state_mutex);
+            if (discover) {
+                bridge->discovery_error = rc;
+                bridge->state = SMART_HOME_MCP_STATE_FAILED;
+            }
+            pthread_mutex_unlock(&bridge->state_mutex);
             continue;
+        }
+        if (discover) {
+            pthread_mutex_lock(&bridge->state_mutex);
+            if (discovery_rc == CADDONS_OK && bridge->discovery_error == 0) {
+                bridge->state = SMART_HOME_MCP_STATE_READY;
+            } else {
+                bridge->state = SMART_HOME_MCP_STATE_FAILED;
+            }
+            pthread_mutex_unlock(&bridge->state_mutex);
         }
         if (is_stopping(bridge) && rc == CADDONS_ERR_NOT_FOUND) {
             return NULL;

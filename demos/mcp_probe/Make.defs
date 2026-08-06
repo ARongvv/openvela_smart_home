@@ -1,0 +1,3 @@
+ifneq ($(CONFIG_SMART_HOME_MCP_PROBE),)
+CONFIGURED_APPS += $(APPDIR)/packages/demos/mcp_probe
+endif
