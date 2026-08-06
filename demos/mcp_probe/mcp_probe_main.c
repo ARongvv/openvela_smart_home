@@ -7,10 +7,22 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
 
 #ifndef CONFIG_SMART_HOME_MCP_PROBE_TIMEOUT_MS
 #define CONFIG_SMART_HOME_MCP_PROBE_TIMEOUT_MS 30000
 #endif
+
+static void probe_diag(const char *format, ...)
+{
+    va_list arguments;
+
+    va_start(arguments, format);
+    vfprintf(stdout, format, arguments);
+    va_end(arguments);
+    fputc('\n', stdout);
+    fflush(stdout);
+}
 
 int main(int argc, char *argv[])
 {
@@ -28,8 +40,8 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    printf("=== MCP Device Probe ===\n");
-    printf("starting without LVGL, Node gateway, or model provider\n");
+    probe_diag("=== MCP Device Probe ===");
+    probe_diag("starting without LVGL, Node gateway, or model provider");
 
     if (pthread_mutex_init(&agent_mutex, NULL) != 0) {
         fprintf(stderr, "mcp_probe: agent mutex init failed\n");
@@ -50,20 +62,25 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    printf("bridge ready; requesting initialize/tools/list\n");
+    probe_diag("bridge ready; requesting initialize/tools/list");
     rc = smart_home_mcp_bridge_request_discover(bridge);
+    probe_diag("discover request returned rc=%d", rc);
     if (rc == AGENT_OK) {
+        probe_diag("waiting for discovery completion timeout_ms=%u",
+                   CONFIG_SMART_HOME_MCP_PROBE_TIMEOUT_MS);
         rc = smart_home_mcp_bridge_wait_ready(
             bridge, CONFIG_SMART_HOME_MCP_PROBE_TIMEOUT_MS);
+        probe_diag("wait_ready returned rc=%d", rc);
     }
     (void)smart_home_mcp_bridge_get_state(bridge, &state, &last_error);
+    probe_diag("state=%d last_error=%d", state, last_error);
 
     if (state == SMART_HOME_MCP_STATE_READY) {
-        printf("PASS: MCP discovery and catalog mutation completed\n");
+        probe_diag("PASS: MCP discovery and catalog mutation completed");
         rc = AGENT_OK;
     } else {
-        printf("FAIL: MCP state=%d error=%d request=%d\n",
-               state, last_error, rc);
+        probe_diag("FAIL: MCP state=%d error=%d request=%d",
+                   state, last_error, rc);
     }
 
     smart_home_mcp_bridge_stop(&bridge);

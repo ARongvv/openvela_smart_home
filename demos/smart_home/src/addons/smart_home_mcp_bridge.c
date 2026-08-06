@@ -76,6 +76,21 @@
 #define SMART_HOME_MCP_SECRETS_VERSION 1
 #define SMART_HOME_MCP_SECRETS_MAX_SIZE 4096u
 
+#ifdef SMART_HOME_MCP_PROBE_DIAG
+static void probe_diag(const char *format, ...)
+{
+    va_list arguments;
+
+    va_start(arguments, format);
+    vfprintf(stdout, format, arguments);
+    va_end(arguments);
+    fputc('\n', stdout);
+    fflush(stdout);
+}
+#else
+#define probe_diag(...) ((void)0)
+#endif
+
 /* append_format 定义在下方（header 拼装用），前向声明供 load_settings 使用 */
 static int append_format(char *buffer, size_t buffer_size, size_t *used,
                          const char *format, ...);
@@ -820,6 +835,9 @@ static int mcp_http_request(void *context, const caddons_http_request_t *request
         || (request->mcp_session_id && contains_header_control(request->mcp_session_id))) {
         return CADDONS_ERR_INVALID;
     }
+    probe_diag("HTTP begin method=%s host=%s path=%s body_bytes=%u",
+               request->method, request->host, request->path,
+               (unsigned int)strlen(request->request_body));
     snprintf(port_text, sizeof(port_text), "%u", (unsigned int)request->port);
     if (append_format(headers, sizeof(headers), &used, "%s %s HTTP/1.1\r\n",
                       request->method, request->path) != CADDONS_OK
@@ -852,11 +870,20 @@ static int mcp_http_request(void *context, const caddons_http_request_t *request
     }
     rc = send_all(&conn, headers, used, request->deadline_ms);
     if (rc == CADDONS_OK) {
+        probe_diag("HTTP headers sent bytes=%u", (unsigned int)used);
+    }
+    if (rc == CADDONS_OK) {
         rc = send_all(&conn, request->request_body, strlen(request->request_body),
                       request->deadline_ms);
+        if (rc == CADDONS_OK) {
+            probe_diag("HTTP body sent");
+        }
     }
     if (rc == CADDONS_OK) {
         rc = read_headers(&conn, headers, sizeof(headers), request->deadline_ms);
+        if (rc == CADDONS_OK) {
+            probe_diag("HTTP response headers received");
+        }
     }
     if (rc != CADDONS_OK) {
         goto out;
@@ -876,6 +903,7 @@ static int mcp_http_request(void *context, const caddons_http_request_t *request
             goto out;
         }
         response->http_status = (int)status;
+        probe_diag("HTTP status=%d", response->http_status);
     }
     bridge->content_type[0] = '\0';
     bridge->session_id[0] = '\0';
@@ -892,8 +920,9 @@ static int mcp_http_request(void *context, const caddons_http_request_t *request
         goto out;
     }
     if (!header_value(headers, "Content-Length", content_length,
-                      sizeof(content_length))) {
+                     sizeof(content_length))) {
         response->response_len = 0u;
+        probe_diag("HTTP response has no Content-Length");
         rc = CADDONS_OK;
         goto out;
     }
@@ -907,9 +936,12 @@ static int mcp_http_request(void *context, const caddons_http_request_t *request
                        request->deadline_ms);
     if (rc == CADDONS_OK) {
         response->response_len = (size_t)length;
+        probe_diag("HTTP response body received bytes=%u",
+                   (unsigned int)response->response_len);
     }
 
 out:
+    probe_diag("HTTP complete rc=%d", rc);
     smh_conn_close(&conn);
     return rc;
 }
@@ -989,6 +1021,7 @@ static void *mutation_worker(void *argument)
          * deliberately separate from LVGL and uses the configured large
          * stack, but discovery only runs after an explicit request. */
         if (discover) {
+            probe_diag("MCP discovery worker start");
             /* A manual retry starts a fresh Streamable HTTP session.  This
              * also queues removal of tools from a previous successful
              * discovery before the new catalog is imported. */
@@ -1006,9 +1039,13 @@ static void *mutation_worker(void *argument)
             bridge->discovery_error = discovery_rc == CADDONS_OK
                 ? 0 : discovery_rc;
             pthread_mutex_unlock(&bridge->state_mutex);
+            probe_diag("MCP discovery worker returned rc=%d", discovery_rc);
         }
 
         rc = apply_pending_mutations(bridge);
+        if (discover) {
+            probe_diag("MCP catalog mutation drain rc=%d", rc);
+        }
         if (rc != CADDONS_OK && rc != CADDONS_ERR_NOT_FOUND) {
             pthread_mutex_lock(&bridge->state_mutex);
             if (discover) {

@@ -10,6 +10,7 @@ ifneq ($(CONFIG_SMART_HOME_MCP_PROBE),)
   STACKSIZE += $(CONFIG_SMART_HOME_MCP_PROBE_STACKSIZE)
   CFLAGS    += ${INCDIR_PREFIX}$(CURDIR)/../smart_home/src/addons
   CFLAGS    += ${INCDIR_PREFIX}$(APPDIR)/packages/cAGENT/src/runtime
+  CFLAGS    += -DSMART_HOME_MCP_PROBE_DIAG=1
 endif
 
 include $(APPDIR)/Application.mk
