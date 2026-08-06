@@ -30,6 +30,10 @@
 #include "cagent_addons/mcp_bridge.h"
 #include "cagent_addons/remote_tool.h"
 
+/* 复用 cAGENT 的 mbedTLS TLS 连接封装（ov_tls_connect / ov_tls_ctx_free） */
+#include "runtime_openvela.h"
+#include <mbedtls/ssl.h>
+
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
 #endif
@@ -43,6 +47,7 @@ typedef struct {
     char server_id[CAGENT_ADDONS_MCP_SERVER_ID_SIZE + 1u];
     char authorization[CAGENT_ADDONS_MCP_AUTHORIZATION_SIZE + 1u];
     uint16_t port;
+    bool use_tls; /* true = https，false = 明文 http */
     caddons_mcp_tool_policy_t policies[CAGENT_ADDONS_MAX_MCP_TOOLS];
     char policy_names[CAGENT_ADDONS_MAX_MCP_TOOLS]
                      [CAGENT_ADDONS_COMMAND_NAME_SIZE + 1u];
@@ -210,7 +215,9 @@ static int load_settings(smart_home_mcp_settings_t *settings)
         cJSON *path = cJSON_GetObjectItemCaseSensitive(bridge, "path");
         cJSON *server_id = cJSON_GetObjectItemCaseSensitive(bridge, "server_id");
         cJSON *authorization = cJSON_GetObjectItemCaseSensitive(bridge, "authorization");
+        cJSON *scheme = cJSON_GetObjectItemCaseSensitive(bridge, "scheme");
         const char *authorization_value;
+        const char *scheme_value;
 
         if (!cJSON_IsString(host) || !cJSON_IsNumber(port)
             || !cJSON_IsString(path) || !cJSON_IsString(server_id)
@@ -224,6 +231,20 @@ static int load_settings(smart_home_mcp_settings_t *settings)
             || contains_header_control(settings->server_id)) {
             rc = CADDONS_ERR_INVALID;
             goto out;
+        }
+        /* scheme: "https" → TLS，"http"（默认）→ 明文 */
+        scheme_value = cJSON_GetStringValue(scheme);
+        if (scheme && !scheme_value) {
+            rc = CADDONS_ERR_INVALID;
+            goto out;
+        }
+        if (scheme_value) {
+            if (strcmp(scheme_value, "https") == 0) {
+                settings->use_tls = true;
+            } else if (strcmp(scheme_value, "http") != 0) {
+                rc = CADDONS_ERR_INVALID;
+                goto out;
+            }
         }
         authorization_value = cJSON_GetStringValue(authorization);
         if (authorization && (!authorization_value
@@ -321,6 +342,113 @@ static int set_nonblocking(int fd)
         ? CADDONS_ERR_NETWORK : CADDONS_OK;
 }
 
+/* ── 连接封装（明文 fd 或 TLS ctx） ── */
+
+/* connect_socket 定义在下方，前向声明 */
+static int connect_socket(const char *host, uint16_t port, uint64_t deadline_ms);
+
+typedef struct {
+    int fd;             /* 底层 socket（TLS 时为握手后的 fd） */
+    ov_tls_ctx_t *tls;  /* NULL = 明文 */
+} smh_conn_t;
+
+/* 建立连接：is_tls 走 cAGENT ov_tls_connect，否则走 connect_socket */
+static int smh_conn_open(smh_conn_t *conn,
+                         const caddons_http_request_t *request,
+                         uint64_t deadline_ms)
+{
+    char port_text[8];
+
+    memset(conn, 0, sizeof(*conn));
+    conn->fd = -1;
+
+    if (!request->is_tls) {
+        conn->fd = connect_socket(request->host, request->port, deadline_ms);
+        return conn->fd >= 0 ? CADDONS_OK : CADDONS_ERR_NETWORK;
+    }
+
+    conn->tls = calloc(1, sizeof(*conn->tls));
+    if (!conn->tls) {
+        return CADDONS_ERR_NOMEM;
+    }
+    snprintf(port_text, sizeof(port_text), "%u", (unsigned int)request->port);
+    if (ov_tls_connect(conn->tls, request->host, port_text,
+                       (uint32_t)(deadline_ms ? deadline_ms / 1000u : 30u))
+        != AGENT_OK) {
+        ov_tls_ctx_free(conn->tls);
+        free(conn->tls);
+        conn->tls = NULL;
+        return CADDONS_ERR_NETWORK;
+    }
+    conn->fd = ov_tls_get_fd(conn->tls);
+    return CADDONS_OK;
+}
+
+/* 单次读：TLS 走 mbedtls_ssl_read（处理 WANT_READ），明文走 recv */
+static ssize_t smh_conn_read_once(smh_conn_t *conn, void *buffer, size_t length,
+                                  uint64_t deadline_ms)
+{
+    if (conn->tls) {
+        for (;;) {
+            int count = mbedtls_ssl_read(&conn->tls->ssl, buffer, length);
+
+            if (count == MBEDTLS_ERR_SSL_WANT_READ) {
+                if (wait_fd(conn->fd, POLLIN, deadline_ms) != CADDONS_OK) {
+                    return -1;
+                }
+                continue;
+            }
+            if (count == MBEDTLS_ERR_SSL_WANT_WRITE) {
+                if (wait_fd(conn->fd, POLLOUT, deadline_ms) != CADDONS_OK) {
+                    return -1;
+                }
+                continue;
+            }
+            return count < 0 ? -1 : (ssize_t)count;
+        }
+    }
+    return recv(conn->fd, buffer, length, 0);
+}
+
+/* 单次写：TLS 走 mbedtls_ssl_write，明文走 send */
+static ssize_t smh_conn_write_once(smh_conn_t *conn, const void *buffer,
+                                   size_t length, uint64_t deadline_ms)
+{
+    if (conn->tls) {
+        for (;;) {
+            int count = mbedtls_ssl_write(&conn->tls->ssl, buffer, length);
+
+            if (count == MBEDTLS_ERR_SSL_WANT_WRITE) {
+                if (wait_fd(conn->fd, POLLOUT, deadline_ms) != CADDONS_OK) {
+                    return -1;
+                }
+                continue;
+            }
+            if (count == MBEDTLS_ERR_SSL_WANT_READ) {
+                if (wait_fd(conn->fd, POLLIN, deadline_ms) != CADDONS_OK) {
+                    return -1;
+                }
+                continue;
+            }
+            return count < 0 ? -1 : (ssize_t)count;
+        }
+    }
+    return send(conn->fd, buffer, length, MSG_NOSIGNAL);
+}
+
+static void smh_conn_close(smh_conn_t *conn)
+{
+    if (conn->tls) {
+        ov_tls_ctx_free(conn->tls);
+        free(conn->tls);
+        conn->tls = NULL;
+    }
+    if (conn->fd >= 0) {
+        close(conn->fd);
+        conn->fd = -1;
+    }
+}
+
 static int connect_socket(const char *host, uint16_t port, uint64_t deadline_ms)
 {
     struct addrinfo hints;
@@ -363,22 +491,20 @@ static int connect_socket(const char *host, uint16_t port, uint64_t deadline_ms)
     return fd;
 }
 
-static int send_all(int fd, const void *payload, size_t length, uint64_t deadline_ms)
+static int send_all(smh_conn_t *conn, const void *payload, size_t length,
+                    uint64_t deadline_ms)
 {
     const unsigned char *bytes = payload;
     size_t offset = 0u;
 
     while (offset < length) {
-        ssize_t count;
-        int rc = wait_fd(fd, POLLOUT, deadline_ms);
+        ssize_t count = smh_conn_write_once(conn, bytes + offset,
+                                            length - offset, deadline_ms);
 
-        if (rc != CADDONS_OK) {
-            return rc;
-        }
-        count = send(fd, bytes + offset, length - offset, MSG_NOSIGNAL);
         if (count > 0) {
             offset += (size_t)count;
-        } else if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+        } else if (count < 0 && (errno == EINTR || errno == EAGAIN
+                                 || errno == EWOULDBLOCK)) {
             continue;
         } else {
             return CADDONS_ERR_NETWORK;
@@ -387,21 +513,19 @@ static int send_all(int fd, const void *payload, size_t length, uint64_t deadlin
     return CADDONS_OK;
 }
 
-static int receive_exact(int fd, char *output, size_t length, uint64_t deadline_ms)
+static int receive_exact(smh_conn_t *conn, char *output, size_t length,
+                         uint64_t deadline_ms)
 {
     size_t offset = 0u;
 
     while (offset < length) {
-        ssize_t count;
-        int rc = wait_fd(fd, POLLIN, deadline_ms);
+        ssize_t count = smh_conn_read_once(conn, output + offset,
+                                           length - offset, deadline_ms);
 
-        if (rc != CADDONS_OK) {
-            return rc;
-        }
-        count = recv(fd, output + offset, length - offset, 0);
         if (count > 0) {
             offset += (size_t)count;
-        } else if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+        } else if (count < 0 && (errno == EINTR || errno == EAGAIN
+                                 || errno == EWOULDBLOCK)) {
             continue;
         } else {
             return CADDONS_ERR_NETWORK;
@@ -410,7 +534,7 @@ static int receive_exact(int fd, char *output, size_t length, uint64_t deadline_
     return CADDONS_OK;
 }
 
-static int read_headers(int fd, char *output, size_t output_size,
+static int read_headers(smh_conn_t *conn, char *output, size_t output_size,
                         uint64_t deadline_ms)
 {
     size_t used = 0u;
@@ -419,16 +543,13 @@ static int read_headers(int fd, char *output, size_t output_size,
         return CADDONS_ERR_INVALID;
     }
     while (used + 1u < output_size) {
-        ssize_t count;
-        int rc = wait_fd(fd, POLLIN, deadline_ms);
+        ssize_t count = smh_conn_read_once(conn, output + used, 1u,
+                                           deadline_ms);
 
-        if (rc != CADDONS_OK) {
-            return rc;
-        }
-        count = recv(fd, output + used, 1u, 0);
         if (count == 1) {
             used++;
-        } else if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+        } else if (count < 0 && (errno == EINTR || errno == EAGAIN
+                                 || errno == EWOULDBLOCK)) {
             continue;
         } else {
             return CADDONS_ERR_NETWORK;
@@ -527,7 +648,7 @@ static int mcp_http_request(void *context, const caddons_http_request_t *request
     char *end = NULL;
     size_t used = 0u;
     unsigned long length = 0u;
-    int fd = -1;
+    smh_conn_t conn;
     int rc = CADDONS_ERR_NETWORK;
 
     if (!bridge || !request || !response || !request->method || !request->host
@@ -560,17 +681,17 @@ static int mcp_http_request(void *context, const caddons_http_request_t *request
         || append_format(headers, sizeof(headers), &used, "\r\n") != CADDONS_OK) {
         return CADDONS_ERR_LIMIT;
     }
-    fd = connect_socket(request->host, request->port, request->deadline_ms);
-    if (fd < 0) {
-        return CADDONS_ERR_NETWORK;
+    rc = smh_conn_open(&conn, request, request->deadline_ms);
+    if (rc != CADDONS_OK) {
+        return rc;
     }
-    rc = send_all(fd, headers, used, request->deadline_ms);
+    rc = send_all(&conn, headers, used, request->deadline_ms);
     if (rc == CADDONS_OK) {
-        rc = send_all(fd, request->request_body, strlen(request->request_body),
+        rc = send_all(&conn, request->request_body, strlen(request->request_body),
                       request->deadline_ms);
     }
     if (rc == CADDONS_OK) {
-        rc = read_headers(fd, headers, sizeof(headers), request->deadline_ms);
+        rc = read_headers(&conn, headers, sizeof(headers), request->deadline_ms);
     }
     if (rc != CADDONS_OK) {
         goto out;
@@ -617,17 +738,14 @@ static int mcp_http_request(void *context, const caddons_http_request_t *request
         rc = CADDONS_ERR_LIMIT;
         goto out;
     }
-    rc = receive_exact(fd, response->response_body, (size_t)length,
+    rc = receive_exact(&conn, response->response_body, (size_t)length,
                        request->deadline_ms);
     if (rc == CADDONS_OK) {
         response->response_len = (size_t)length;
     }
 
 out:
-    if (fd >= 0) {
-        shutdown(fd, SHUT_RDWR);
-        close(fd);
-    }
+    smh_conn_close(&conn);
     return rc;
 }
 
@@ -795,6 +913,7 @@ int smart_home_mcp_bridge_start(smart_home_mcp_bridge_t **bridge_out,
     config.host = settings.host;
     config.port = settings.port;
     config.path = settings.path;
+    config.use_tls = settings.use_tls;
     config.server_id = settings.server_id;
     config.authorization = settings.authorization[0] ? settings.authorization : NULL;
     config.tool_policies = settings.policies;

@@ -89,16 +89,18 @@ allowlist，最多 4 项；每项必须给出稳定 `name`、风险 `read_only` 
 `dangerous` 与 100–60000 ms 的 `timeout_ms`。MVP 演示只应配置 `read_only` 工具。
 
 运行期文件中的 `mcp_bridge` 最小形态如下；QEMU 的 `10.0.2.2` 仅表示宿主机，真实设备
-必须换成受控服务的地址并使用 HTTPS adapter（当前 plain HTTP adapter 仅限 QEMU/隔离 LAN）：
+必须换成受控服务的地址。`scheme` 为 `http`（明文，仅限 QEMU/隔离 LAN）或 `https`
+（TLS，经 cAGENT runtime 的 mbedTLS 复用；当前为 VERIFY_OPTIONAL 演示级证书校验）：
 
 ```json
 {
   "mcp_bridge": {
-    "host": "10.0.2.2",
-    "port": 18800,
-    "path": "/mcp",
-    "server_id": "weather",
-    "authorization": "Bearer replace-with-a-limited-token",
+    "scheme": "https",
+    "host": "mcp.amap.com",
+    "port": 443,
+    "path": "/mcp?key=replace-with-amap-key",
+    "server_id": "amap",
+    "authorization": "",
     "tools": [
       {"name": "get_weather", "risk": "read_only", "timeout_ms": 5000}
     ]
