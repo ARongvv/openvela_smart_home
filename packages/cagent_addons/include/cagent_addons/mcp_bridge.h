@@ -60,6 +60,10 @@ typedef int (*caddons_http_request_fn)(void *http_context,
                                        const caddons_http_request_t *request,
                                        caddons_http_response_t *response);
 
+/* Catalog 变更通知：工具发现/移除后由 bridge 调用，应用层据此唤醒
+ * 自己的 mutation worker（与 node_gateway 的 catalog_changed_fn 对齐）。 */
+typedef void (*caddons_mcp_catalog_changed_fn)(void *user_data);
+
 typedef struct {
     const char *name;
     caddons_tool_risk_t risk;
@@ -80,6 +84,8 @@ typedef struct {
     caddons_remote_catalog_t *catalog;
     caddons_http_request_fn http_request;
     void *http_context;
+    caddons_mcp_catalog_changed_fn catalog_changed_fn;
+    void *catalog_changed_user_data;
     uint32_t request_timeout_ms;
 } caddons_mcp_bridge_config_t;
 

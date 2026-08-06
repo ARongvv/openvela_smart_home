@@ -30,6 +30,8 @@ struct caddons_mcp_bridge {
     caddons_remote_catalog_t *catalog;
     caddons_http_request_fn http_request;
     void *http_context;
+    caddons_mcp_catalog_changed_fn catalog_changed_fn;
+    void *catalog_changed_user_data;
     char host[CAGENT_ADDONS_MCP_HOST_SIZE + 1u];
     char path[CAGENT_ADDONS_MCP_PATH_SIZE + 1u];
     char server_id[CAGENT_ADDONS_MCP_SERVER_ID_SIZE + 1u];
@@ -560,6 +562,8 @@ caddons_mcp_bridge_t *caddons_mcp_bridge_create(
     bridge->catalog = config->catalog;
     bridge->http_request = config->http_request;
     bridge->http_context = config->http_context;
+    bridge->catalog_changed_fn = config->catalog_changed_fn;
+    bridge->catalog_changed_user_data = config->catalog_changed_user_data;
     bridge->port = config->port;
     bridge->request_timeout_ms = config->request_timeout_ms;
     bridge->policy_count = config->tool_policy_count;
@@ -613,6 +617,10 @@ int caddons_mcp_bridge_refresh(caddons_mcp_bridge_t *bridge, uint64_t deadline_m
     pthread_mutex_lock(&bridge->mutex);
     bridge->generation = generation;
     pthread_mutex_unlock(&bridge->mutex);
+    /* 通知应用层：catalog 有新 mutation 待消费（唤醒其 worker） */
+    if (bridge->catalog_changed_fn) {
+        bridge->catalog_changed_fn(bridge->catalog_changed_user_data);
+    }
     return CADDONS_OK;
 }
 

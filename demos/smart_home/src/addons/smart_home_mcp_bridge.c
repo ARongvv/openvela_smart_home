@@ -827,6 +827,8 @@ out:
     return rc;
 }
 
+/* catalog 变更通知：MCP 工具发现/移除后由 addons bridge 调用，
+ * 唤醒 mutation worker 消费队列。 */
 static void catalog_changed(void *user_data)
 {
     smart_home_mcp_bridge_t *bridge = user_data;
@@ -1000,6 +1002,8 @@ int smart_home_mcp_bridge_start(smart_home_mcp_bridge_t **bridge_out,
     config.catalog = bridge->catalog;
     config.http_request = mcp_http_request;
     config.http_context = bridge;
+    config.catalog_changed_fn = catalog_changed;
+    config.catalog_changed_user_data = bridge;
     config.request_timeout_ms = 10000u;
     bridge->bridge = caddons_mcp_bridge_create(&config);
     if (!bridge->bridge) {
