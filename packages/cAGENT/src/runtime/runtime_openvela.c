@@ -138,16 +138,11 @@ static size_t ov_decode_chunked(char *buf, size_t len)
 }
 
 /* ── TLS context ────────────────────────────────────────────── */
+/* ov_tls_ctx_t 完整定义在 runtime_openvela.h（供同固件应用层
+ * 直接做 mbedtls_ssl_read/write）；ov_tls_connect / ov_tls_ctx_free
+ * 供应用层复用 TLS 连接。 */
 
-typedef struct {
-    mbedtls_ssl_context ssl;
-    mbedtls_ssl_config cfg;
-    mbedtls_net_context net;
-    mbedtls_ctr_drbg_context ctr_drbg;
-    mbedtls_entropy_context entropy;
-} ov_tls_ctx_t;
-
-static void ov_tls_ctx_free(ov_tls_ctx_t *ctx)
+void ov_tls_ctx_free(ov_tls_ctx_t *ctx)
 {
     if (!ctx) {
         return;
@@ -161,10 +156,18 @@ static void ov_tls_ctx_free(ov_tls_ctx_t *ctx)
     mbedtls_entropy_free(&ctx->entropy);
 }
 
-static int ov_tls_connect(ov_tls_ctx_t *ctx,
-                           const char *host,
-                           const char *port,
-                           uint32_t timeout_ms)
+int ov_tls_get_fd(const ov_tls_ctx_t *ctx)
+{
+    if (!ctx) {
+        return -1;
+    }
+    return ctx->net.fd;
+}
+
+int ov_tls_connect(ov_tls_ctx_t *ctx,
+                   const char *host,
+                   const char *port,
+                   uint32_t timeout_ms)
 {
     int ret;
     const char *pers = "cagent_ov";
