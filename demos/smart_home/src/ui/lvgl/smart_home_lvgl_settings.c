@@ -842,6 +842,40 @@ static lv_color_t node_gateway_status_color(const smart_home_agent_app_t *app)
 #endif
 }
 
+static const char *mcp_bridge_status_text(const smart_home_agent_app_t *app,
+                                          char *buffer, size_t size)
+{
+#ifndef CONFIG_SMART_HOME_MCP_BRIDGE
+    (void)app;
+    (void)buffer;
+    (void)size;
+    return "Not built";
+#else
+    int status = app ? app->system_status.mcp_bridge_status :
+                       SMART_HOME_STATUS_UNKNOWN;
+
+    if (status == AGENT_OK) {
+        return "Connected";
+    }
+    if (status == SMART_HOME_STATUS_UNKNOWN) {
+        return "Not checked";
+    }
+    snprintf(buffer, size, "Disabled (%d)", status);
+    return buffer;
+#endif
+}
+
+static lv_color_t mcp_bridge_status_color(const smart_home_agent_app_t *app)
+{
+#ifndef CONFIG_SMART_HOME_MCP_BRIDGE
+    (void)app;
+    return SMART_HOME_UI_COLOR_TEXT_MUTED;
+#else
+    return subsystem_status_color(app ? app->system_status.mcp_bridge_status :
+                                        SMART_HOME_STATUS_UNKNOWN);
+#endif
+}
+
 static const char *agent_status_text(const smart_home_agent_app_t *app,
                                      char *buffer,
                                      size_t size)
@@ -1007,6 +1041,11 @@ static void create_system_status_card(lv_obj_t *content,
                       "Node Gateway",
                       node_gateway_status_text(app, buffer, sizeof(buffer)),
                       node_gateway_status_color(app));
+
+    create_status_row(body,
+                      "MCP Bridge",
+                      mcp_bridge_status_text(app, buffer, sizeof(buffer)),
+                      mcp_bridge_status_color(app));
 
     snprintf(value, sizeof(value), "%d devices", device_count);
     create_status_row(body,

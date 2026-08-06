@@ -32,14 +32,20 @@ typedef struct {
     int tools_status;
     int model_status;
     int node_gateway_status;
+    int mcp_bridge_status;
     size_t skills_loaded;
     char last_error[96];
 } smart_home_system_status_t;
 
-#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#if defined(CONFIG_SMART_HOME_NODE_GATEWAY) || defined(CONFIG_SMART_HOME_MCP_BRIDGE)
 #include <pthread.h>
+#endif
 
+#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
 typedef struct smart_home_node_gateway smart_home_node_gateway_t;
+#endif
+#ifdef CONFIG_SMART_HOME_MCP_BRIDGE
+typedef struct smart_home_mcp_bridge smart_home_mcp_bridge_t;
 #endif
 
 typedef struct {
@@ -49,10 +55,15 @@ typedef struct {
     smart_home_model_config_t model_config;
     smart_home_system_status_t system_status;
     uint64_t run_start_ms;
-#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#if defined(CONFIG_SMART_HOME_NODE_GATEWAY) || defined(CONFIG_SMART_HOME_MCP_BRIDGE)
     pthread_mutex_t agent_mutex;
     int agent_mutex_initialized;
+#endif
+#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
     smart_home_node_gateway_t *node_gateway;
+#endif
+#ifdef CONFIG_SMART_HOME_MCP_BRIDGE
+    smart_home_mcp_bridge_t *mcp_bridge;
 #endif
 } smart_home_agent_app_t;
 

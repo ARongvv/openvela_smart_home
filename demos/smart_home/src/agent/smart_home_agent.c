@@ -2,6 +2,9 @@
 #ifdef CONFIG_SMART_HOME_NODE_GATEWAY
 #include "../addons/smart_home_node_gateway.h"
 #endif
+#ifdef CONFIG_SMART_HOME_MCP_BRIDGE
+#include "../addons/smart_home_mcp_bridge.h"
+#endif
 #include "../config/smart_home_backends.h"
 #include "../config/smart_home_config.h"
 #include "../device/smart_home_device.h"
@@ -20,6 +23,10 @@ static const char g_system_prompt[] =
 
 #define SMART_HOME_OPENAI_REQUEST_BUFFER_MIN  12288u
 #define SMART_HOME_OPENAI_RESPONSE_BUFFER_MIN 8192u
+
+#if defined(CONFIG_SMART_HOME_NODE_GATEWAY) || defined(CONFIG_SMART_HOME_MCP_BRIDGE)
+#define SMART_HOME_HAS_REMOTE_TOOLS 1
+#endif
 
 static const smart_home_tool_access_item_t g_tool_access_items[] = {
     {"get_home_status", "Home Status", SMART_HOME_TOOL_CATEGORY_QUERY, 1},
@@ -51,6 +58,7 @@ static void smart_home_status_init(smart_home_system_status_t *status)
     status->tools_status = SMART_HOME_STATUS_UNKNOWN;
     status->model_status = SMART_HOME_STATUS_UNKNOWN;
     status->node_gateway_status = SMART_HOME_STATUS_UNKNOWN;
+    status->mcp_bridge_status = SMART_HOME_STATUS_UNKNOWN;
 }
 
 static void smart_home_status_error(smart_home_agent_app_t *app,
@@ -97,6 +105,16 @@ static void smart_home_status_node_gateway_disabled(
 }
 #endif
 
+#ifdef CONFIG_SMART_HOME_MCP_BRIDGE
+static void smart_home_status_mcp_bridge_disabled(smart_home_agent_app_t *app,
+                                                  int ret)
+{
+    snprintf(app->system_status.last_error, sizeof(app->system_status.last_error),
+             "MCP bridge disabled: initialization/discovery failed (%d)", ret);
+    syslog(LOG_WARNING, "smart_home: %s\n", app->system_status.last_error);
+}
+#endif
+
 static void smart_home_model_config_default(smart_home_model_config_t *config)
 {
     if (!config) {
@@ -136,7 +154,7 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
     smart_home_skill_store_init(&app->skill_store);
     smart_home_model_config_default(&app->model_config);
 
-#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
     if (pthread_mutex_init(&app->agent_mutex, NULL) != 0) {
         app->system_status.agent_status = AGENT_ERROR;
         smart_home_status_error(app, "Agent mutex", AGENT_ERROR);
@@ -227,6 +245,21 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
     }
 #endif
 
+#ifdef CONFIG_SMART_HOME_MCP_BRIDGE
+    ret = smart_home_mcp_bridge_start(&app->mcp_bridge, app->agent,
+                                      &app->agent_mutex);
+    app->system_status.mcp_bridge_status = ret;
+    if (ret != AGENT_OK) {
+#ifdef CONFIG_SMART_HOME_MCP_BRIDGE_REQUIRED
+        smart_home_status_error(app, "MCP bridge", ret);
+        smart_home_agent_app_deinit(app);
+        return ret;
+#else
+        smart_home_status_mcp_bridge_disabled(app, ret);
+#endif
+    }
+#endif
+
     app->system_status.agent_status = AGENT_OK;
     return AGENT_OK;
 }
@@ -237,6 +270,9 @@ void smart_home_agent_app_deinit(smart_home_agent_app_t *app)
         return;
     }
 
+#ifdef CONFIG_SMART_HOME_MCP_BRIDGE
+    smart_home_mcp_bridge_stop(&app->mcp_bridge);
+#endif
 #ifdef CONFIG_SMART_HOME_NODE_GATEWAY
     smart_home_node_gateway_stop(&app->node_gateway);
 #endif
@@ -244,7 +280,7 @@ void smart_home_agent_app_deinit(smart_home_agent_app_t *app)
         agent_destroy(app->agent);
     }
     smart_home_skill_store_deinit(&app->skill_store);
-#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
     if (app->agent_mutex_initialized) {
         pthread_mutex_destroy(&app->agent_mutex);
     }
@@ -314,7 +350,7 @@ int smart_home_agent_app_apply_model_config(
         return AGENT_ERROR_MODEL;
     }
 
-#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
     pthread_mutex_lock(&app->agent_mutex);
 #endif
     ret = agent_model_openai_set_backend(model,
@@ -322,7 +358,7 @@ int smart_home_agent_app_apply_model_config(
                                          config->path,
                                          config->port);
     if (ret != AGENT_OK) {
-#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
         pthread_mutex_unlock(&app->agent_mutex);
 #endif
         app->system_status.model_status = ret;
@@ -332,7 +368,7 @@ int smart_home_agent_app_apply_model_config(
 
     ret = agent_model_openai_set_api_key(model, config->api_key);
     if (ret != AGENT_OK) {
-#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
         pthread_mutex_unlock(&app->agent_mutex);
 #endif
         app->system_status.model_status = ret;
@@ -342,7 +378,7 @@ int smart_home_agent_app_apply_model_config(
 
     ret = agent_model_openai_set_model(model, config->model);
     if (ret != AGENT_OK) {
-#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
         pthread_mutex_unlock(&app->agent_mutex);
 #endif
         app->system_status.model_status = ret;
@@ -356,7 +392,7 @@ int smart_home_agent_app_apply_model_config(
                                    ? config->max_output_tokens
                                    : limits.max_output_tokens;
     ret = agent_set_limits(app->agent, &limits);
-#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
     pthread_mutex_unlock(&app->agent_mutex);
 #endif
     if (ret != AGENT_OK) {
@@ -391,11 +427,11 @@ int smart_home_agent_run(smart_home_agent_app_t *app,
     response.output = output;
     response.output_size = output_size;
 
-#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
     pthread_mutex_lock(&app->agent_mutex);
 #endif
     ret = agent_run(app->agent, &request, &response);
-#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
     pthread_mutex_unlock(&app->agent_mutex);
 #endif
     return ret;
@@ -430,11 +466,11 @@ int smart_home_agent_app_set_tool_enabled(smart_home_agent_app_t *app,
         return AGENT_ERROR_INVALID;
     }
 
-#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
     pthread_mutex_lock(&app->agent_mutex);
 #endif
     ret = agent_tool_set_enabled(app->agent, tool_name, enabled);
-#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
     pthread_mutex_unlock(&app->agent_mutex);
 #endif
     app->system_status.tools_status = ret;
@@ -457,11 +493,11 @@ int smart_home_agent_app_is_tool_enabled(const smart_home_agent_app_t *app,
         return AGENT_ERROR_INVALID;
     }
 
-#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
     pthread_mutex_lock((pthread_mutex_t *)&app->agent_mutex);
 #endif
     ret = agent_tool_is_enabled(app->agent, tool_name, enabled);
-#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
     pthread_mutex_unlock((pthread_mutex_t *)&app->agent_mutex);
 #endif
     return ret;

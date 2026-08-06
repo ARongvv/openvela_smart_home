@@ -77,10 +77,34 @@ API key 不写入本文件，位于 `secrets.json`（敏感隔离）。
 
 ## secrets.json 限制
 
-`secrets.example.json` 中的值必须保持为空。模型密钥按 `backend_id` 放入
+`secrets.example.json` 中的敏感值必须保持为空。模型密钥按 `backend_id` 放入
 `model_api_keys` 映射；Node/MCP 凭据位于各自命名空间，避免把所有 token 混为一个字段。
 普通 `smart_home_config_store` 不加载、回退或写回此文件；缺少密钥只能禁用关联
 backend/provider，绝不能回退到源码或模板中的默认值。
+
+启用 `SMART_HOME_MCP_BRIDGE` 后，`mcp_bridge` 同时承载受保护的 Authorization 值和
+非敏感 endpoint/allowlist。`authorization` 是完整的 HTTP Authorization **值**（例如
+`Bearer <limited-token>`），为空表示不发送该 header；它不得含换行。`tools` 是精确
+allowlist，最多 4 项；每项必须给出稳定 `name`、风险 `read_only` / `side_effect` /
+`dangerous` 与 100–60000 ms 的 `timeout_ms`。MVP 演示只应配置 `read_only` 工具。
+
+运行期文件中的 `mcp_bridge` 最小形态如下；QEMU 的 `10.0.2.2` 仅表示宿主机，真实设备
+必须换成受控服务的地址并使用 HTTPS adapter（当前 plain HTTP adapter 仅限 QEMU/隔离 LAN）：
+
+```json
+{
+  "mcp_bridge": {
+    "host": "10.0.2.2",
+    "port": 18800,
+    "path": "/mcp",
+    "server_id": "weather",
+    "authorization": "Bearer replace-with-a-limited-token",
+    "tools": [
+      {"name": "get_weather", "risk": "read_only", "timeout_ms": 5000}
+    ]
+  }
+}
+```
 
 真实设备应优先使用芯片安全存储；只有比赛演示或 Goldfish 环境允许把模板复制为
 `secrets.json`。仓库已忽略本目录的 `secrets.json`，但设备端 `/data` 文件和 Goldfish data

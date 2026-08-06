@@ -14,9 +14,16 @@ if(CONFIG_SMART_HOME_DEMO)
   )
   set(SMART_HOME_DEPS cagent)
 
+  if(CONFIG_SMART_HOME_NODE_GATEWAY OR CONFIG_SMART_HOME_MCP_BRIDGE)
+    list(APPEND SMART_HOME_DEPS cagent_addons)
+  endif()
+
   if(CONFIG_SMART_HOME_NODE_GATEWAY)
     list(APPEND SMART_HOME_SRCS src/addons/smart_home_node_gateway.c)
-    list(APPEND SMART_HOME_DEPS cagent_addons)
+  endif()
+
+  if(CONFIG_SMART_HOME_MCP_BRIDGE)
+    list(APPEND SMART_HOME_SRCS src/addons/smart_home_mcp_bridge.c)
   endif()
 
   if(CONFIG_SMART_HOME_DEMO_UI_LVGL)

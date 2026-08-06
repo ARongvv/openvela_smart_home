@@ -1,0 +1,834 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Direct standard MCP Streamable HTTP adapter for the smart_home MVP. */
+
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include "smart_home_mcp_bridge.h"
+
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <netdb.h>
+#include <poll.h>
+#include <semaphore.h>
+#include <stdbool.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <syslog.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "cagent_addons/cjson_compat.h"
+#include "cagent_addons/errors.h"
+#include "cagent_addons/limits.h"
+#include "cagent_addons/mcp_bridge.h"
+#include "cagent_addons/remote_tool.h"
+
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
+
+#define SMART_HOME_MCP_SECRETS_VERSION 1
+#define SMART_HOME_MCP_SECRETS_MAX_SIZE 4096u
+
+typedef struct {
+    char host[CAGENT_ADDONS_MCP_HOST_SIZE + 1u];
+    char path[CAGENT_ADDONS_MCP_PATH_SIZE + 1u];
+    char server_id[CAGENT_ADDONS_MCP_SERVER_ID_SIZE + 1u];
+    char authorization[CAGENT_ADDONS_MCP_AUTHORIZATION_SIZE + 1u];
+    uint16_t port;
+    caddons_mcp_tool_policy_t policies[CAGENT_ADDONS_MAX_MCP_TOOLS];
+    char policy_names[CAGENT_ADDONS_MAX_MCP_TOOLS]
+                     [CAGENT_ADDONS_COMMAND_NAME_SIZE + 1u];
+    size_t policy_count;
+} smart_home_mcp_settings_t;
+
+struct smart_home_mcp_bridge {
+    agent_t *agent;
+    pthread_mutex_t *agent_mutex;
+    caddons_remote_catalog_t *catalog;
+    caddons_mcp_bridge_t *bridge;
+    sem_t mutation_sem;
+    pthread_mutex_t state_mutex;
+    pthread_t mutation_worker;
+    bool sem_ready;
+    bool state_mutex_ready;
+    bool worker_started;
+    bool stopping;
+    char session_id[CAGENT_ADDONS_MCP_SESSION_ID_SIZE + 1u];
+    char content_type[96];
+};
+
+static uint64_t monotonic_ms(void)
+{
+    struct timespec value;
+
+    if (clock_gettime(CLOCK_MONOTONIC, &value) != 0) {
+        return 0;
+    }
+    return (uint64_t)value.tv_sec * 1000u + (uint64_t)value.tv_nsec / 1000000u;
+}
+
+static void secure_clear(void *buffer, size_t size)
+{
+    volatile unsigned char *cursor = buffer;
+
+    while (size-- > 0u) {
+        *cursor++ = 0u;
+    }
+}
+
+static int copy_string(char *destination, size_t capacity, const char *source)
+{
+    size_t length;
+
+    if (!destination || !source || capacity < 2u) {
+        return CADDONS_ERR_INVALID;
+    }
+    length = strlen(source);
+    if (length == 0u || length >= capacity) {
+        return CADDONS_ERR_LIMIT;
+    }
+    memcpy(destination, source, length + 1u);
+    return CADDONS_OK;
+}
+
+static bool only_whitespace(const char *cursor, const char *end)
+{
+    while (cursor < end && isspace((unsigned char)*cursor)) {
+        cursor++;
+    }
+    return cursor == end;
+}
+
+static bool contains_header_control(const char *value)
+{
+    const unsigned char *cursor = (const unsigned char *)value;
+
+    while (cursor && *cursor) {
+        if (*cursor == '\r' || *cursor == '\n') {
+            return true;
+        }
+        cursor++;
+    }
+    return false;
+}
+
+static int read_file(const char *path, char *buffer, size_t buffer_size,
+                     size_t *length_out)
+{
+    FILE *stream;
+    size_t length;
+
+    if (!path || !buffer || buffer_size < 2u || !length_out) {
+        return CADDONS_ERR_INVALID;
+    }
+    stream = fopen(path, "rb");
+    if (!stream) {
+        return CADDONS_ERR_NOT_FOUND;
+    }
+    length = fread(buffer, 1u, buffer_size - 1u, stream);
+    if (ferror(stream)) {
+        fclose(stream);
+        return CADDONS_ERR_INTERNAL;
+    }
+    if (!feof(stream)) {
+        fclose(stream);
+        return CADDONS_ERR_LIMIT;
+    }
+    fclose(stream);
+    if (length == 0u) {
+        return CADDONS_ERR_LIMIT;
+    }
+    buffer[length] = '\0';
+    *length_out = length;
+    return CADDONS_OK;
+}
+
+static caddons_tool_risk_t parse_risk(const char *risk)
+{
+    if (!risk) {
+        return CADDONS_TOOL_RISK_UNKNOWN;
+    }
+    if (strcmp(risk, "read_only") == 0) {
+        return CADDONS_TOOL_RISK_READ_ONLY;
+    }
+    if (strcmp(risk, "side_effect") == 0) {
+        return CADDONS_TOOL_RISK_SIDE_EFFECT;
+    }
+    if (strcmp(risk, "dangerous") == 0) {
+        return CADDONS_TOOL_RISK_DANGEROUS;
+    }
+    return CADDONS_TOOL_RISK_UNKNOWN;
+}
+
+static int load_settings(smart_home_mcp_settings_t *settings)
+{
+    char buffer[SMART_HOME_MCP_SECRETS_MAX_SIZE + 1u];
+    cJSON *root = NULL;
+    cJSON *bridge;
+    cJSON *version;
+    cJSON *tools;
+    cJSON *tool;
+    const char *end = NULL;
+    size_t length = 0u;
+    size_t index = 0u;
+    int rc;
+
+    if (!settings) {
+        return CADDONS_ERR_INVALID;
+    }
+    memset(settings, 0, sizeof(*settings));
+    memset(buffer, 0, sizeof(buffer));
+    rc = read_file(CONFIG_SMART_HOME_MCP_BRIDGE_SECRETS_PATH,
+                   buffer, sizeof(buffer), &length);
+    if (rc != CADDONS_OK) {
+        goto out;
+    }
+    root = cJSON_ParseWithLengthOpts(buffer, length, &end, 0);
+    if (!root || !cJSON_IsObject(root) || !end
+        || !only_whitespace(end, buffer + length)) {
+        rc = CADDONS_ERR_PARSE;
+        goto out;
+    }
+    version = cJSON_GetObjectItemCaseSensitive(root, "version");
+    bridge = cJSON_GetObjectItemCaseSensitive(root, "mcp_bridge");
+    if (!cJSON_IsNumber(version) || version->valueint != SMART_HOME_MCP_SECRETS_VERSION
+        || !cJSON_IsObject(bridge)) {
+        rc = CADDONS_ERR_INVALID;
+        goto out;
+    }
+    {
+        cJSON *host = cJSON_GetObjectItemCaseSensitive(bridge, "host");
+        cJSON *port = cJSON_GetObjectItemCaseSensitive(bridge, "port");
+        cJSON *path = cJSON_GetObjectItemCaseSensitive(bridge, "path");
+        cJSON *server_id = cJSON_GetObjectItemCaseSensitive(bridge, "server_id");
+        cJSON *authorization = cJSON_GetObjectItemCaseSensitive(bridge, "authorization");
+        const char *authorization_value;
+
+        if (!cJSON_IsString(host) || !cJSON_IsNumber(port)
+            || !cJSON_IsString(path) || !cJSON_IsString(server_id)
+            || port->valueint < 1 || port->valueint > 65535
+            || copy_string(settings->host, sizeof(settings->host), host->valuestring) != CADDONS_OK
+            || copy_string(settings->path, sizeof(settings->path), path->valuestring) != CADDONS_OK
+            || copy_string(settings->server_id, sizeof(settings->server_id),
+                           server_id->valuestring) != CADDONS_OK
+            || settings->path[0] != '/' || contains_header_control(settings->host)
+            || contains_header_control(settings->path)
+            || contains_header_control(settings->server_id)) {
+            rc = CADDONS_ERR_INVALID;
+            goto out;
+        }
+        authorization_value = cJSON_GetStringValue(authorization);
+        if (authorization && (!authorization_value
+            || contains_header_control(authorization_value)
+            || (authorization_value[0]
+                && copy_string(settings->authorization,
+                               sizeof(settings->authorization),
+                               authorization_value) != CADDONS_OK))) {
+            rc = CADDONS_ERR_INVALID;
+            goto out;
+        }
+        settings->port = (uint16_t)port->valueint;
+    }
+    tools = cJSON_GetObjectItemCaseSensitive(bridge, "tools");
+    if (!cJSON_IsArray(tools) || cJSON_GetArraySize(tools) <= 0
+        || (size_t)cJSON_GetArraySize(tools) > CAGENT_ADDONS_MAX_MCP_TOOLS) {
+        rc = CADDONS_ERR_LIMIT;
+        goto out;
+    }
+    cJSON_ArrayForEach(tool, tools) {
+        cJSON *name = cJSON_GetObjectItemCaseSensitive(tool, "name");
+        cJSON *risk = cJSON_GetObjectItemCaseSensitive(tool, "risk");
+        cJSON *timeout_ms = cJSON_GetObjectItemCaseSensitive(tool, "timeout_ms");
+        const char *risk_value;
+        caddons_tool_risk_t parsed_risk;
+
+        if (!cJSON_IsObject(tool) || !cJSON_IsString(name) || !cJSON_IsString(risk)
+            || !cJSON_IsNumber(timeout_ms) || timeout_ms->valueint < 100
+            || timeout_ms->valueint > 60000 || index >= CAGENT_ADDONS_MAX_MCP_TOOLS) {
+            rc = CADDONS_ERR_INVALID;
+            goto out;
+        }
+        risk_value = cJSON_GetStringValue(risk);
+        parsed_risk = parse_risk(risk_value);
+        if (parsed_risk == CADDONS_TOOL_RISK_UNKNOWN
+            || copy_string(settings->policy_names[index],
+                           sizeof(settings->policy_names[index]),
+                           name->valuestring) != CADDONS_OK) {
+            rc = CADDONS_ERR_INVALID;
+            goto out;
+        }
+        settings->policies[index].name = settings->policy_names[index];
+        settings->policies[index].risk = parsed_risk;
+        settings->policies[index].timeout_ms = (uint32_t)timeout_ms->valueint;
+        index++;
+    }
+    settings->policy_count = index;
+    rc = CADDONS_OK;
+
+out:
+    cJSON_Delete(root);
+    secure_clear(buffer, sizeof(buffer));
+    if (rc != CADDONS_OK) {
+        secure_clear(settings, sizeof(*settings));
+    }
+    return rc;
+}
+
+static int wait_fd(int fd, short events, uint64_t deadline_ms)
+{
+    struct pollfd descriptor;
+
+    for (;;) {
+        uint64_t now = monotonic_ms();
+        uint64_t remaining;
+        int timeout;
+        int rc;
+
+        if (deadline_ms && now >= deadline_ms) {
+            return CADDONS_ERR_TIMEOUT;
+        }
+        remaining = deadline_ms ? deadline_ms - now : (uint64_t)INT_MAX;
+        timeout = remaining > (uint64_t)INT_MAX ? INT_MAX : (int)remaining;
+        descriptor.fd = fd;
+        descriptor.events = events;
+        descriptor.revents = 0;
+        rc = poll(&descriptor, 1, timeout);
+        if (rc > 0) {
+            return (descriptor.revents & events) ? CADDONS_OK : CADDONS_ERR_NETWORK;
+        }
+        if (rc == 0) {
+            return CADDONS_ERR_TIMEOUT;
+        }
+        if (errno != EINTR) {
+            return CADDONS_ERR_NETWORK;
+        }
+    }
+}
+
+static int set_nonblocking(int fd)
+{
+    int flags = fcntl(fd, F_GETFL, 0);
+
+    return flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0
+        ? CADDONS_ERR_NETWORK : CADDONS_OK;
+}
+
+static int connect_socket(const char *host, uint16_t port, uint64_t deadline_ms)
+{
+    struct addrinfo hints;
+    struct addrinfo *addresses = NULL;
+    struct addrinfo *address;
+    char port_text[8];
+    int fd = -1;
+
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    snprintf(port_text, sizeof(port_text), "%u", (unsigned int)port);
+    if (getaddrinfo(host, port_text, &hints, &addresses) != 0 || !addresses) {
+        return -1;
+    }
+    for (address = addresses; address; address = address->ai_next) {
+        int error = 0;
+        socklen_t error_size = sizeof(error);
+
+        fd = socket(address->ai_family, address->ai_socktype, address->ai_protocol);
+        if (fd < 0 || set_nonblocking(fd) != CADDONS_OK) {
+            if (fd >= 0) {
+                close(fd);
+            }
+            fd = -1;
+            continue;
+        }
+        if (connect(fd, address->ai_addr, address->ai_addrlen) == 0) {
+            break;
+        }
+        if (errno != EINPROGRESS || wait_fd(fd, POLLOUT, deadline_ms) != CADDONS_OK
+            || getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &error_size) < 0 || error != 0) {
+            close(fd);
+            fd = -1;
+            continue;
+        }
+        break;
+    }
+    freeaddrinfo(addresses);
+    return fd;
+}
+
+static int send_all(int fd, const void *payload, size_t length, uint64_t deadline_ms)
+{
+    const unsigned char *bytes = payload;
+    size_t offset = 0u;
+
+    while (offset < length) {
+        ssize_t count;
+        int rc = wait_fd(fd, POLLOUT, deadline_ms);
+
+        if (rc != CADDONS_OK) {
+            return rc;
+        }
+        count = send(fd, bytes + offset, length - offset, MSG_NOSIGNAL);
+        if (count > 0) {
+            offset += (size_t)count;
+        } else if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+            continue;
+        } else {
+            return CADDONS_ERR_NETWORK;
+        }
+    }
+    return CADDONS_OK;
+}
+
+static int receive_exact(int fd, char *output, size_t length, uint64_t deadline_ms)
+{
+    size_t offset = 0u;
+
+    while (offset < length) {
+        ssize_t count;
+        int rc = wait_fd(fd, POLLIN, deadline_ms);
+
+        if (rc != CADDONS_OK) {
+            return rc;
+        }
+        count = recv(fd, output + offset, length - offset, 0);
+        if (count > 0) {
+            offset += (size_t)count;
+        } else if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+            continue;
+        } else {
+            return CADDONS_ERR_NETWORK;
+        }
+    }
+    return CADDONS_OK;
+}
+
+static int read_headers(int fd, char *output, size_t output_size,
+                        uint64_t deadline_ms)
+{
+    size_t used = 0u;
+
+    if (!output || output_size < 5u) {
+        return CADDONS_ERR_INVALID;
+    }
+    while (used + 1u < output_size) {
+        ssize_t count;
+        int rc = wait_fd(fd, POLLIN, deadline_ms);
+
+        if (rc != CADDONS_OK) {
+            return rc;
+        }
+        count = recv(fd, output + used, 1u, 0);
+        if (count == 1) {
+            used++;
+        } else if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+            continue;
+        } else {
+            return CADDONS_ERR_NETWORK;
+        }
+        if (used >= 4u && memcmp(output + used - 4u, "\r\n\r\n", 4u) == 0) {
+            output[used] = '\0';
+            return CADDONS_OK;
+        }
+    }
+    return CADDONS_ERR_LIMIT;
+}
+
+static bool header_name_equal(const char *value, size_t length, const char *name)
+{
+    size_t index;
+
+    if (strlen(name) != length) {
+        return false;
+    }
+    for (index = 0u; index < length; index++) {
+        if (tolower((unsigned char)value[index]) != tolower((unsigned char)name[index])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static const char *header_value(const char *headers, const char *name,
+                                char *output, size_t output_size)
+{
+    const char *line = strstr(headers, "\r\n");
+
+    if (!line || !output || output_size == 0u) {
+        return NULL;
+    }
+    line += 2;
+    while (*line != '\0' && !(line[0] == '\r' && line[1] == '\n')) {
+        const char *end = strstr(line, "\r\n");
+        const char *colon;
+        const char *value;
+        size_t value_length;
+
+        if (!end) {
+            return NULL;
+        }
+        colon = memchr(line, ':', (size_t)(end - line));
+        if (colon && header_name_equal(line, (size_t)(colon - line), name)) {
+            value = colon + 1;
+            while (value < end && (*value == ' ' || *value == '\t')) {
+                value++;
+            }
+            value_length = (size_t)(end - value);
+            while (value_length > 0u && (value[value_length - 1u] == ' '
+                                          || value[value_length - 1u] == '\t')) {
+                value_length--;
+            }
+            if (value_length == 0u || value_length >= output_size) {
+                return NULL;
+            }
+            memcpy(output, value, value_length);
+            output[value_length] = '\0';
+            return output;
+        }
+        line = end + 2;
+    }
+    return NULL;
+}
+
+static int append_format(char *buffer, size_t buffer_size, size_t *used,
+                         const char *format, ...)
+{
+    va_list arguments;
+    int written;
+
+    if (!buffer || !used || *used >= buffer_size) {
+        return CADDONS_ERR_LIMIT;
+    }
+    va_start(arguments, format);
+    written = vsnprintf(buffer + *used, buffer_size - *used, format, arguments);
+    va_end(arguments);
+    if (written < 0 || (size_t)written >= buffer_size - *used) {
+        return CADDONS_ERR_LIMIT;
+    }
+    *used += (size_t)written;
+    return CADDONS_OK;
+}
+
+static int mcp_http_request(void *context, const caddons_http_request_t *request,
+                            caddons_http_response_t *response)
+{
+    smart_home_mcp_bridge_t *bridge = context;
+    char headers[CONFIG_SMART_HOME_MCP_BRIDGE_HTTP_HEADER_SIZE + 1u];
+    char content_length[24];
+    char transfer_encoding[64];
+    char port_text[8];
+    char *end = NULL;
+    size_t used = 0u;
+    unsigned long length = 0u;
+    int fd = -1;
+    int rc = CADDONS_ERR_NETWORK;
+
+    if (!bridge || !request || !response || !request->method || !request->host
+        || !request->path || !request->request_body || !response->response_body
+        || response->response_size < 2u || !request->deadline_ms
+        || contains_header_control(request->host) || contains_header_control(request->path)
+        || (request->authorization && contains_header_control(request->authorization))
+        || (request->mcp_session_id && contains_header_control(request->mcp_session_id))) {
+        return CADDONS_ERR_INVALID;
+    }
+    snprintf(port_text, sizeof(port_text), "%u", (unsigned int)request->port);
+    if (append_format(headers, sizeof(headers), &used, "%s %s HTTP/1.1\r\n",
+                      request->method, request->path) != CADDONS_OK
+        || append_format(headers, sizeof(headers), &used, "Host: %s:%s\r\n",
+                         request->host, port_text) != CADDONS_OK
+        || append_format(headers, sizeof(headers), &used,
+                         "Content-Type: application/json\r\nAccept: application/json\r\n"
+                         "Connection: close\r\n") != CADDONS_OK
+        || append_format(headers, sizeof(headers), &used, "Content-Length: %zu\r\n",
+                         strlen(request->request_body)) != CADDONS_OK
+        || (request->authorization && append_format(headers, sizeof(headers), &used,
+                                                     "Authorization: %s\r\n",
+                                                     request->authorization) != CADDONS_OK)
+        || (request->mcp_protocol_version && append_format(headers, sizeof(headers), &used,
+                                                            "MCP-Protocol-Version: %s\r\n",
+                                                            request->mcp_protocol_version) != CADDONS_OK)
+        || (request->mcp_session_id && append_format(headers, sizeof(headers), &used,
+                                                      "Mcp-Session-Id: %s\r\n",
+                                                      request->mcp_session_id) != CADDONS_OK)
+        || append_format(headers, sizeof(headers), &used, "\r\n") != CADDONS_OK) {
+        return CADDONS_ERR_LIMIT;
+    }
+    fd = connect_socket(request->host, request->port, request->deadline_ms);
+    if (fd < 0) {
+        return CADDONS_ERR_NETWORK;
+    }
+    rc = send_all(fd, headers, used, request->deadline_ms);
+    if (rc == CADDONS_OK) {
+        rc = send_all(fd, request->request_body, strlen(request->request_body),
+                      request->deadline_ms);
+    }
+    if (rc == CADDONS_OK) {
+        rc = read_headers(fd, headers, sizeof(headers), request->deadline_ms);
+    }
+    if (rc != CADDONS_OK) {
+        goto out;
+    }
+    {
+        const char *space = strchr(headers, ' ');
+        long status;
+
+        if (strncmp(headers, "HTTP/", 5u) != 0 || !space) {
+            rc = CADDONS_ERR_PROTOCOL;
+            goto out;
+        }
+        errno = 0;
+        status = strtol(space + 1, &end, 10);
+        if (errno || end == space + 1 || status < 100 || status > 599) {
+            rc = CADDONS_ERR_PROTOCOL;
+            goto out;
+        }
+        response->http_status = (int)status;
+    }
+    bridge->content_type[0] = '\0';
+    bridge->session_id[0] = '\0';
+    (void)header_value(headers, "Content-Type", bridge->content_type,
+                       sizeof(bridge->content_type));
+    (void)header_value(headers, "Mcp-Session-Id", bridge->session_id,
+                       sizeof(bridge->session_id));
+    response->content_type = bridge->content_type[0] ? bridge->content_type : NULL;
+    response->mcp_session_id = bridge->session_id[0] ? bridge->session_id : NULL;
+    if (header_value(headers, "Transfer-Encoding", transfer_encoding,
+                     sizeof(transfer_encoding))
+        && strstr(transfer_encoding, "chunked")) {
+        rc = CADDONS_ERR_UNSUPPORTED;
+        goto out;
+    }
+    if (!header_value(headers, "Content-Length", content_length,
+                      sizeof(content_length))) {
+        response->response_len = 0u;
+        rc = CADDONS_OK;
+        goto out;
+    }
+    errno = 0;
+    length = strtoul(content_length, &end, 10);
+    if (errno || !end || *end || length >= response->response_size) {
+        rc = CADDONS_ERR_LIMIT;
+        goto out;
+    }
+    rc = receive_exact(fd, response->response_body, (size_t)length,
+                       request->deadline_ms);
+    if (rc == CADDONS_OK) {
+        response->response_len = (size_t)length;
+    }
+
+out:
+    if (fd >= 0) {
+        shutdown(fd, SHUT_RDWR);
+        close(fd);
+    }
+    return rc;
+}
+
+static void catalog_changed(void *user_data)
+{
+    smart_home_mcp_bridge_t *bridge = user_data;
+
+    if (bridge && bridge->sem_ready) {
+        sem_post(&bridge->mutation_sem);
+    }
+}
+
+static int apply_pending_mutations(smart_home_mcp_bridge_t *bridge)
+{
+    caddons_remote_mutation_t mutation;
+    int rc;
+
+    for (;;) {
+        rc = caddons_remote_catalog_next_mutation(bridge->catalog, &mutation);
+        if (rc == CADDONS_ERR_NOT_FOUND) {
+            return rc;
+        }
+        if (rc != CADDONS_OK) {
+            return rc;
+        }
+        pthread_mutex_lock(bridge->agent_mutex);
+        rc = caddons_remote_catalog_apply_mutation(bridge->catalog, bridge->agent,
+                                                    &mutation);
+        pthread_mutex_unlock(bridge->agent_mutex);
+        if (rc != CADDONS_OK) {
+            syslog(LOG_ERR, "smart_home: MCP catalog mutation failed: %d\n", rc);
+            return rc;
+        }
+        syslog(LOG_INFO, "smart_home: MCP tool %s: %s\n",
+               mutation.type == CADDONS_MUTATION_REGISTER ? "registered" : "unregistered",
+               mutation.public_name);
+    }
+}
+
+static bool is_stopping(smart_home_mcp_bridge_t *bridge)
+{
+    bool stopping;
+
+    pthread_mutex_lock(&bridge->state_mutex);
+    stopping = bridge->stopping;
+    pthread_mutex_unlock(&bridge->state_mutex);
+    return stopping;
+}
+
+static void *mutation_worker(void *argument)
+{
+    smart_home_mcp_bridge_t *bridge = argument;
+
+    for (;;) {
+        int rc;
+
+        do {
+            rc = sem_wait(&bridge->mutation_sem);
+        } while (rc < 0 && errno == EINTR);
+        if (rc < 0) {
+            return NULL;
+        }
+        rc = apply_pending_mutations(bridge);
+        if (rc != CADDONS_OK && rc != CADDONS_ERR_NOT_FOUND) {
+            continue;
+        }
+        if (is_stopping(bridge) && rc == CADDONS_ERR_NOT_FOUND) {
+            return NULL;
+        }
+    }
+}
+
+static int start_worker(smart_home_mcp_bridge_t *bridge)
+{
+    pthread_attr_t attributes;
+    int rc;
+
+    if (sem_init(&bridge->mutation_sem, 0, 0) != 0) {
+        return CADDONS_ERR_INTERNAL;
+    }
+    bridge->sem_ready = true;
+    if (pthread_mutex_init(&bridge->state_mutex, NULL) != 0) {
+        return CADDONS_ERR_INTERNAL;
+    }
+    bridge->state_mutex_ready = true;
+    if (pthread_attr_init(&attributes) != 0) {
+        return CADDONS_ERR_INTERNAL;
+    }
+    rc = pthread_create(&bridge->mutation_worker, &attributes, mutation_worker, bridge);
+    pthread_attr_destroy(&attributes);
+    if (rc != 0) {
+        return CADDONS_ERR_INTERNAL;
+    }
+    bridge->worker_started = true;
+    return CADDONS_OK;
+}
+
+static void destroy_bridge(smart_home_mcp_bridge_t *bridge)
+{
+    if (!bridge) {
+        return;
+    }
+    if (bridge->bridge) {
+        (void)caddons_mcp_bridge_stop(bridge->bridge);
+    }
+    if (bridge->state_mutex_ready) {
+        pthread_mutex_lock(&bridge->state_mutex);
+        bridge->stopping = true;
+        pthread_mutex_unlock(&bridge->state_mutex);
+    }
+    if (bridge->sem_ready) {
+        sem_post(&bridge->mutation_sem);
+    }
+    if (bridge->worker_started) {
+        pthread_join(bridge->mutation_worker, NULL);
+    }
+    if (bridge->bridge) {
+        caddons_mcp_bridge_destroy(bridge->bridge);
+    }
+    if (bridge->catalog) {
+        caddons_remote_catalog_destroy(bridge->catalog);
+    }
+    if (bridge->state_mutex_ready) {
+        pthread_mutex_destroy(&bridge->state_mutex);
+    }
+    if (bridge->sem_ready) {
+        sem_destroy(&bridge->mutation_sem);
+    }
+    secure_clear(bridge, sizeof(*bridge));
+    free(bridge);
+}
+
+int smart_home_mcp_bridge_start(smart_home_mcp_bridge_t **bridge_out,
+                                agent_t *agent, pthread_mutex_t *agent_mutex)
+{
+    smart_home_mcp_settings_t settings;
+    caddons_mcp_bridge_config_t config;
+    smart_home_mcp_bridge_t *bridge;
+    int rc;
+
+    if (!bridge_out || *bridge_out || !agent || !agent_mutex) {
+        return AGENT_ERROR_INVALID;
+    }
+    rc = load_settings(&settings);
+    if (rc != CADDONS_OK) {
+        return caddons_error_to_agent(rc);
+    }
+    bridge = calloc(1u, sizeof(*bridge));
+    if (!bridge) {
+        secure_clear(&settings, sizeof(settings));
+        return AGENT_ERROR_NOMEM;
+    }
+    bridge->agent = agent;
+    bridge->agent_mutex = agent_mutex;
+    bridge->catalog = caddons_remote_catalog_create();
+    if (!bridge->catalog) {
+        rc = CADDONS_ERR_NOMEM;
+        goto fail;
+    }
+    rc = start_worker(bridge);
+    if (rc != CADDONS_OK) {
+        goto fail;
+    }
+    memset(&config, 0, sizeof(config));
+    config.host = settings.host;
+    config.port = settings.port;
+    config.path = settings.path;
+    config.server_id = settings.server_id;
+    config.authorization = settings.authorization[0] ? settings.authorization : NULL;
+    config.tool_policies = settings.policies;
+    config.tool_policy_count = settings.policy_count;
+    config.catalog = bridge->catalog;
+    config.http_request = mcp_http_request;
+    config.http_context = bridge;
+    config.request_timeout_ms = 10000u;
+    bridge->bridge = caddons_mcp_bridge_create(&config);
+    if (!bridge->bridge) {
+        rc = CADDONS_ERR_INVALID;
+        goto fail;
+    }
+    rc = caddons_mcp_bridge_start(bridge->bridge);
+    if (rc != CADDONS_OK) {
+        goto fail;
+    }
+    *bridge_out = bridge;
+    syslog(LOG_INFO, "smart_home: MCP bridge connected to %s:%u%s\n",
+           config.host, (unsigned int)config.port, config.path);
+    secure_clear(&settings, sizeof(settings));
+    return AGENT_OK;
+
+fail:
+    secure_clear(&settings, sizeof(settings));
+    destroy_bridge(bridge);
+    return caddons_error_to_agent(rc);
+}
+
+void smart_home_mcp_bridge_stop(smart_home_mcp_bridge_t **bridge_ptr)
+{
+    if (!bridge_ptr || !*bridge_ptr) {
+        return;
+    }
+    destroy_bridge(*bridge_ptr);
+    *bridge_ptr = NULL;
+}

@@ -81,6 +81,44 @@ config SMART_HOME_NODE_GATEWAY_WORKER_STACKSIZE
 
 endif
 
+config SMART_HOME_MCP_BRIDGE
+    bool "Standard MCP Streamable HTTP client"
+    default n
+    select CAGENT_ADDONS
+    select CAGENT_ADDONS_MCP
+    help
+      Connect smart_home directly to one configured standard MCP Server.
+      Endpoint, optional Authorization value, and exact tool allowlist are
+      loaded from SMART_HOME_MCP_BRIDGE_SECRETS_PATH. Plain HTTP is intended
+      only for the Goldfish/QEMU or isolated-LAN MVP.
+
+if SMART_HOME_MCP_BRIDGE
+
+config SMART_HOME_MCP_BRIDGE_SECRETS_PATH
+    string "MCP bridge configuration JSON path"
+    default "/data/smart_home/secrets.json"
+    help
+      Version 1 secrets JSON containing mcp_bridge.host, port, path,
+      server_id, optional authorization and the allowed tools. The bridge is
+      disabled when this file is absent, malformed, or its allowlist is empty.
+
+config SMART_HOME_MCP_BRIDGE_REQUIRED
+    bool "Require MCP bridge during smart_home startup"
+    default n
+    help
+      Fail startup when MCP initialization or tool discovery fails. Leave
+      disabled for ordinary UI use: local and Node tools remain available.
+
+config SMART_HOME_MCP_BRIDGE_HTTP_HEADER_SIZE
+    int "MCP HTTP response header buffer size"
+    default 2048
+    range 512 4096
+    help
+      Bounded HTTP/1.1 header buffer for the direct plain-TCP MVP client.
+      Servers with larger headers are rejected instead of consuming memory.
+
+endif
+
 config SMART_HOME_DEMO_DATA_ROOT
     string "Smart home demo data root"
     default "/data"
