@@ -90,19 +90,23 @@ allowlist，最多 4 项；每项必须给出稳定 `name`、风险 `read_only` 
 
 运行期文件中的 `mcp_bridge` 最小形态如下；QEMU 的 `10.0.2.2` 仅表示宿主机，真实设备
 必须换成受控服务的地址。`scheme` 为 `http`（明文，仅限 QEMU/隔离 LAN）或 `https`
-（TLS，经 cAGENT runtime 的 mbedTLS 复用；当前为 VERIFY_OPTIONAL 演示级证书校验）：
+（TLS，经 cAGENT runtime 的 mbedTLS 复用；当前为 VERIFY_OPTIONAL 演示级证书校验）。
+`headers` 为附加自定义 header（如彩云天气的 `X-Caiyun-API-Key`），每个值需为字符串：
 
 ```json
 {
   "mcp_bridge": {
     "scheme": "https",
-    "host": "mcp.amap.com",
+    "host": "mcp-weather.caiyunapp.com",
     "port": 443,
-    "path": "/mcp?key=replace-with-amap-key",
-    "server_id": "amap",
+    "path": "/mcp",
+    "server_id": "caiyun",
     "authorization": "",
+    "headers": {
+      "X-Caiyun-API-Key": "replace-with-caiyun-key"
+    },
     "tools": [
-      {"name": "get_weather", "risk": "read_only", "timeout_ms": 5000}
+      {"name": "get_realtime_weather", "risk": "read_only", "timeout_ms": 5000}
     ]
   }
 }

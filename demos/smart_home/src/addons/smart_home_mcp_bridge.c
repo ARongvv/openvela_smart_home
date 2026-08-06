@@ -30,9 +30,8 @@
 #include "cagent_addons/mcp_bridge.h"
 #include "cagent_addons/remote_tool.h"
 
-/* 复用 cAGENT 的 mbedTLS TLS 连接封装（ov_tls_connect / ov_tls_ctx_free） */
+/* 复用 cAGENT 的 mbedTLS TLS 连接封装（ov_tls_connect/read/write/free） */
 #include "runtime_openvela.h"
-#include <mbedtls/ssl.h>
 
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
@@ -41,11 +40,16 @@
 #define SMART_HOME_MCP_SECRETS_VERSION 1
 #define SMART_HOME_MCP_SECRETS_MAX_SIZE 4096u
 
+/* append_format 定义在下方（header 拼装用），前向声明供 load_settings 使用 */
+static int append_format(char *buffer, size_t buffer_size, size_t *used,
+                         const char *format, ...);
+
 typedef struct {
     char host[CAGENT_ADDONS_MCP_HOST_SIZE + 1u];
     char path[CAGENT_ADDONS_MCP_PATH_SIZE + 1u];
     char server_id[CAGENT_ADDONS_MCP_SERVER_ID_SIZE + 1u];
     char authorization[CAGENT_ADDONS_MCP_AUTHORIZATION_SIZE + 1u];
+    char extra_headers[CAGENT_ADDONS_MCP_EXTRA_HEADERS_SIZE + 1u];
     uint16_t port;
     bool use_tls; /* true = https，false = 明文 http */
     caddons_mcp_tool_policy_t policies[CAGENT_ADDONS_MAX_MCP_TOOLS];
@@ -246,6 +250,40 @@ static int load_settings(smart_home_mcp_settings_t *settings)
                 goto out;
             }
         }
+
+        /* headers: 附加自定义 header（如 X-Caiyun-API-Key），拼成 "Name: value\r\n" */
+        {
+            cJSON *headers = cJSON_GetObjectItemCaseSensitive(bridge, "headers");
+            cJSON *header_item;
+            size_t used = 0u;
+
+            if (headers && !cJSON_IsObject(headers)) {
+                rc = CADDONS_ERR_INVALID;
+                goto out;
+            }
+            if (headers) {
+                cJSON_ArrayForEach(header_item, headers) {
+                    const char *name = header_item->string;
+                    const char *value;
+
+                    if (!name || !name[0] || contains_header_control(name)) {
+                        rc = CADDONS_ERR_INVALID;
+                        goto out;
+                    }
+                    value = cJSON_GetStringValue(header_item);
+                    if (!value || contains_header_control(value)) {
+                        rc = CADDONS_ERR_INVALID;
+                        goto out;
+                    }
+                    if (append_format(settings->extra_headers,
+                                      sizeof(settings->extra_headers), &used,
+                                      "%s: %s\r\n", name, value) != CADDONS_OK) {
+                        rc = CADDONS_ERR_LIMIT;
+                        goto out;
+                    }
+                }
+            }
+        }
         authorization_value = cJSON_GetStringValue(authorization);
         if (authorization && (!authorization_value
             || contains_header_control(authorization_value)
@@ -367,7 +405,7 @@ static int smh_conn_open(smh_conn_t *conn,
         return conn->fd >= 0 ? CADDONS_OK : CADDONS_ERR_NETWORK;
     }
 
-    conn->tls = calloc(1, sizeof(*conn->tls));
+    conn->tls = ov_tls_create();
     if (!conn->tls) {
         return CADDONS_ERR_NOMEM;
     }
@@ -384,54 +422,26 @@ static int smh_conn_open(smh_conn_t *conn,
     return CADDONS_OK;
 }
 
-/* 单次读：TLS 走 mbedtls_ssl_read（处理 WANT_READ），明文走 recv */
+/* 单次读：TLS 走 cAGENT ov_tls_read，明文走 recv */
 static ssize_t smh_conn_read_once(smh_conn_t *conn, void *buffer, size_t length,
                                   uint64_t deadline_ms)
 {
     if (conn->tls) {
-        for (;;) {
-            int count = mbedtls_ssl_read(&conn->tls->ssl, buffer, length);
+        uint32_t timeout = deadline_ms ? (uint32_t)(deadline_ms / 1000u) : 30u;
 
-            if (count == MBEDTLS_ERR_SSL_WANT_READ) {
-                if (wait_fd(conn->fd, POLLIN, deadline_ms) != CADDONS_OK) {
-                    return -1;
-                }
-                continue;
-            }
-            if (count == MBEDTLS_ERR_SSL_WANT_WRITE) {
-                if (wait_fd(conn->fd, POLLOUT, deadline_ms) != CADDONS_OK) {
-                    return -1;
-                }
-                continue;
-            }
-            return count < 0 ? -1 : (ssize_t)count;
-        }
+        return ov_tls_read(conn->tls, buffer, length, timeout);
     }
     return recv(conn->fd, buffer, length, 0);
 }
 
-/* 单次写：TLS 走 mbedtls_ssl_write，明文走 send */
+/* 单次写：TLS 走 cAGENT ov_tls_write，明文走 send */
 static ssize_t smh_conn_write_once(smh_conn_t *conn, const void *buffer,
                                    size_t length, uint64_t deadline_ms)
 {
     if (conn->tls) {
-        for (;;) {
-            int count = mbedtls_ssl_write(&conn->tls->ssl, buffer, length);
+        uint32_t timeout = deadline_ms ? (uint32_t)(deadline_ms / 1000u) : 30u;
 
-            if (count == MBEDTLS_ERR_SSL_WANT_WRITE) {
-                if (wait_fd(conn->fd, POLLOUT, deadline_ms) != CADDONS_OK) {
-                    return -1;
-                }
-                continue;
-            }
-            if (count == MBEDTLS_ERR_SSL_WANT_READ) {
-                if (wait_fd(conn->fd, POLLIN, deadline_ms) != CADDONS_OK) {
-                    return -1;
-                }
-                continue;
-            }
-            return count < 0 ? -1 : (ssize_t)count;
-        }
+        return ov_tls_write(conn->tls, buffer, length, timeout);
     }
     return send(conn->fd, buffer, length, MSG_NOSIGNAL);
 }
@@ -665,13 +675,17 @@ static int mcp_http_request(void *context, const caddons_http_request_t *request
         || append_format(headers, sizeof(headers), &used, "Host: %s:%s\r\n",
                          request->host, port_text) != CADDONS_OK
         || append_format(headers, sizeof(headers), &used,
-                         "Content-Type: application/json\r\nAccept: application/json\r\n"
+                         "Content-Type: application/json\r\n"
+                         "Accept: application/json, text/event-stream\r\n"
                          "Connection: close\r\n") != CADDONS_OK
         || append_format(headers, sizeof(headers), &used, "Content-Length: %zu\r\n",
                          strlen(request->request_body)) != CADDONS_OK
         || (request->authorization && append_format(headers, sizeof(headers), &used,
                                                      "Authorization: %s\r\n",
                                                      request->authorization) != CADDONS_OK)
+        || (request->extra_headers && append_format(headers, sizeof(headers), &used,
+                                                     "%s",
+                                                     request->extra_headers) != CADDONS_OK)
         || (request->mcp_protocol_version && append_format(headers, sizeof(headers), &used,
                                                             "MCP-Protocol-Version: %s\r\n",
                                                             request->mcp_protocol_version) != CADDONS_OK)
@@ -916,6 +930,7 @@ int smart_home_mcp_bridge_start(smart_home_mcp_bridge_t **bridge_out,
     config.use_tls = settings.use_tls;
     config.server_id = settings.server_id;
     config.authorization = settings.authorization[0] ? settings.authorization : NULL;
+    config.extra_headers = settings.extra_headers[0] ? settings.extra_headers : NULL;
     config.tool_policies = settings.policies;
     config.tool_policy_count = settings.policy_count;
     config.catalog = bridge->catalog;
