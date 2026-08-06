@@ -196,6 +196,28 @@ static void tool_access_toggle_event(lv_event_t *event)
     }
 }
 
+static void system_status_toggle_event(lv_event_t *event)
+{
+    smart_home_lvgl_t *ui = (smart_home_lvgl_t *)lv_event_get_user_data(event);
+
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED ||
+        !ui || !ui->settings_system_status_body) {
+        return;
+    }
+
+    if (lv_obj_has_flag(ui->settings_system_status_body, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_clear_flag(ui->settings_system_status_body, LV_OBJ_FLAG_HIDDEN);
+        if (ui->settings_system_status_toggle) {
+            lv_label_set_text(ui->settings_system_status_toggle, "-");
+        }
+    } else {
+        lv_obj_add_flag(ui->settings_system_status_body, LV_OBJ_FLAG_HIDDEN);
+        if (ui->settings_system_status_toggle) {
+            lv_label_set_text(ui->settings_system_status_toggle, "+");
+        }
+    }
+}
+
 static void sync_tool_switch(smart_home_lvgl_t *ui, size_t index)
 {
     const smart_home_tool_access_item_t *item;
@@ -780,6 +802,46 @@ static const char *model_status_text(const smart_home_agent_app_t *app,
     return simple_agent_status_text(status, "Ready", buffer, size);
 }
 
+static const char *node_gateway_status_text(const smart_home_agent_app_t *app,
+                                            char *buffer,
+                                            size_t size)
+{
+#ifndef CONFIG_SMART_HOME_NODE_GATEWAY
+    (void)app;
+    (void)buffer;
+    (void)size;
+    return "Not built";
+#else
+    int status = app ? app->system_status.node_gateway_status :
+                       SMART_HOME_STATUS_UNKNOWN;
+
+    if (status == AGENT_OK) {
+        snprintf(buffer,
+                 size,
+                 "Listening (%u)",
+                 (unsigned int)CONFIG_SMART_HOME_NODE_GATEWAY_PORT);
+        return buffer;
+    }
+    if (status == SMART_HOME_STATUS_UNKNOWN) {
+        return "Not checked";
+    }
+
+    snprintf(buffer, size, "Disabled (%d)", status);
+    return buffer;
+#endif
+}
+
+static lv_color_t node_gateway_status_color(const smart_home_agent_app_t *app)
+{
+#ifndef CONFIG_SMART_HOME_NODE_GATEWAY
+    (void)app;
+    return SMART_HOME_UI_COLOR_TEXT_MUTED;
+#else
+    return subsystem_status_color(app ? app->system_status.node_gateway_status :
+                                        SMART_HOME_STATUS_UNKNOWN);
+#endif
+}
+
 static const char *agent_status_text(const smart_home_agent_app_t *app,
                                      char *buffer,
                                      size_t size)
@@ -834,6 +896,8 @@ static void create_system_status_card(lv_obj_t *content,
     const smart_home_system_status_t *status =
         app ? &app->system_status : NULL;
     lv_obj_t *card;
+    lv_obj_t *header;
+    lv_obj_t *body;
     lv_obj_t *label;
     char buffer[96];
     char value[64];
@@ -845,13 +909,49 @@ static void create_system_status_card(lv_obj_t *content,
     lv_obj_set_style_pad_row(card, 6, 0);
     smart_home_lvgl_card_style(card);
 
-    label = smart_home_lvgl_label_create(card,
+    header = lv_obj_create(card);
+    lv_obj_remove_style_all(header);
+    lv_obj_set_size(header, lv_pct(100), 28);
+    lv_obj_set_style_bg_opa(header, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(header, 0, 0);
+    lv_obj_set_style_pad_all(header, 0, 0);
+    lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(header,
+                          LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(header, 6, 0);
+    lv_obj_add_flag(header, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(header,
+                        system_status_toggle_event,
+                        LV_EVENT_CLICKED,
+                        ui);
+
+    smart_home_lvgl_icon_create(header, ICON_STATUS_OK, 18, 18);
+    label = smart_home_lvgl_label_create(header,
                                          "System Status",
                                          SMART_HOME_UI_COLOR_TEXT_PRIMARY,
                                          14);
-    lv_obj_set_width(label, lv_pct(100));
+    lv_obj_set_flex_grow(label, 1);
+    ui->settings_system_status_toggle =
+        smart_home_lvgl_label_create(header,
+                                     "+",
+                                     SMART_HOME_UI_COLOR_TEXT_SECONDARY,
+                                     16);
+    lv_obj_set_width(ui->settings_system_status_toggle, 18);
+    lv_obj_set_style_text_align(ui->settings_system_status_toggle,
+                                LV_TEXT_ALIGN_CENTER,
+                                0);
 
-    create_status_row(card,
+    body = lv_obj_create(card);
+    lv_obj_remove_style_all(body);
+    lv_obj_set_size(body, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(body, 6, 0);
+    lv_obj_add_flag(body, LV_OBJ_FLAG_HIDDEN);
+    ui->settings_system_status_body = body;
+
+    create_status_row(body,
                       "Network",
                       network_status_text(status ? &status->network_status :
                                                    NULL,
@@ -860,7 +960,7 @@ static void create_system_status_card(lv_obj_t *content,
                       network_status_color(status ? &status->network_status :
                                                     NULL));
 
-    create_status_row(card,
+    create_status_row(body,
                       "Platform",
                       status ?
                           smart_home_network_platform_name(
@@ -868,7 +968,7 @@ static void create_system_status_card(lv_obj_t *content,
                           "Unknown",
                       SMART_HOME_UI_COLOR_TEXT_SECONDARY);
 
-    create_status_row(card,
+    create_status_row(body,
                       "Wi-Fi",
                       wifi_status_text(status ? &status->network_status : NULL,
                                        buffer,
@@ -876,13 +976,13 @@ static void create_system_status_card(lv_obj_t *content,
                       wifi_status_color(status ? &status->network_status :
                                                  NULL));
 
-    create_status_row(card,
+    create_status_row(body,
                       "Skills",
                       skills_status_text(app, buffer, sizeof(buffer)),
                       subsystem_status_color(status ? status->skills_status :
                                                  SMART_HOME_STATUS_UNKNOWN));
 
-    create_status_row(card,
+    create_status_row(body,
                       "Tools",
                       simple_agent_status_text(status ? status->tools_status :
                                                    SMART_HOME_STATUS_UNKNOWN,
@@ -892,25 +992,30 @@ static void create_system_status_card(lv_obj_t *content,
                       subsystem_status_color(status ? status->tools_status :
                                                  SMART_HOME_STATUS_UNKNOWN));
 
-    create_status_row(card,
+    create_status_row(body,
                       "Model API",
                       model_status_text(app, buffer, sizeof(buffer)),
                       subsystem_status_color(status ? status->model_status :
                                                  SMART_HOME_STATUS_UNKNOWN));
 
-    create_status_row(card,
+    create_status_row(body,
                       "Agent",
                       agent_status_text(app, buffer, sizeof(buffer)),
                       agent_status_color(app));
 
+    create_status_row(body,
+                      "Node Gateway",
+                      node_gateway_status_text(app, buffer, sizeof(buffer)),
+                      node_gateway_status_color(app));
+
     snprintf(value, sizeof(value), "%d devices", device_count);
-    create_status_row(card,
+    create_status_row(body,
                       "Devices",
                       value,
                       SMART_HOME_UI_COLOR_TEXT_SECONDARY);
 
     if (status && status->last_error[0]) {
-        create_status_row(card,
+        create_status_row(body,
                           "Last",
                           status->last_error,
                           SMART_HOME_UI_COLOR_WARNING);

@@ -118,6 +118,8 @@ typedef struct {
     lv_obj_t *settings_model_api_toggle;
     lv_obj_t *settings_tool_access_body;
     lv_obj_t *settings_tool_access_toggle;
+    lv_obj_t *settings_system_status_body;
+    lv_obj_t *settings_system_status_toggle;
     lv_obj_t *settings_backend_dd;
     lv_obj_t *settings_host_input;
     lv_obj_t *settings_path_input;
