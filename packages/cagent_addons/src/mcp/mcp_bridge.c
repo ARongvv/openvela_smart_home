@@ -37,6 +37,7 @@ struct caddons_mcp_bridge {
     char authorization[CAGENT_ADDONS_MCP_AUTHORIZATION_SIZE + 1u];
     char session_id[CAGENT_ADDONS_MCP_SESSION_ID_SIZE + 1u];
     uint16_t port;
+    bool use_tls;
     uint32_t request_timeout_ms;
     uint64_t generation;
     uint64_t next_request_id;
@@ -130,6 +131,7 @@ static int http_request(caddons_mcp_bridge_t *bridge, const char *method,
     bridge->response_body[0] = '\0';
     request.method = method;
     request.host = bridge->host;
+    request.is_tls = bridge->use_tls;
     request.port = bridge->port;
     request.path = bridge->path;
     request.authorization = bridge->authorization[0] ? bridge->authorization : NULL;
@@ -480,6 +482,7 @@ caddons_mcp_bridge_t *caddons_mcp_bridge_create(
         free(bridge);
         return NULL;
     }
+    bridge->use_tls = config->use_tls;
     if (copy_string(bridge->host, sizeof(bridge->host), config->host) != CADDONS_OK
         || copy_string(bridge->path, sizeof(bridge->path), config->path) != CADDONS_OK
         || copy_string(bridge->server_id, sizeof(bridge->server_id), config->server_id) != CADDONS_OK

@@ -8,6 +8,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -40,6 +41,7 @@ typedef struct {
     const char *mcp_session_id;
     const char *request_body;
     uint64_t deadline_ms;
+    bool is_tls; /* true = 使用 TLS(https)，false = 明文 http */
 } caddons_http_request_t;
 
 typedef struct {
@@ -69,6 +71,7 @@ typedef struct {
     const char *server_id;
     const char *protocol_version;
     const char *authorization;
+    bool use_tls; /* true = 通过 https 连接，false = 明文 http */
     const caddons_mcp_tool_policy_t *tool_policies;
     size_t tool_policy_count;
     caddons_remote_catalog_t *catalog;
