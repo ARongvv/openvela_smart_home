@@ -97,8 +97,13 @@ mcopy -o -i cmake_out/vela_goldfish-smart_home/vela_data.bin \
 若目录已存在，`mmd` 会报“File exists”；此时跳过该命令后继续执行 `mcopy` 即可。重新编译
 或重新生成 `vela_data.bin` 后，需再次写入该文件。
 
-启动时缺失文件、JSON 格式错误、`version` 不是 `1` 或 token 为空，
-`smart_home_agent_app_init()` 会失败。这是避免无凭据监听局域网端口的有意行为。
+启动时缺失文件、JSON 格式错误、`version` 不是 `1` 或 token 为空时，gateway **不会监听**
+局域网端口，也不会接受匿名 Node；但默认情况下 `smart_home` 仍会进入 LVGL/本地工具/AI
+对话界面，并记录 `Node gateway disabled` 状态。补齐配置后重启 `smart_home` 即可重试。
+
+若正在做 CI 或专门的 Node 联调，希望把这类配置错误视为应用启动失败，可在 menuconfig
+启用 `CONFIG_SMART_HOME_NODE_GATEWAY_REQUIRED=y`。该开关默认关闭，避免可选远程能力影响
+本地智能家居的基本可用性。
 
 ## 4. 编译 sensor_node
 
@@ -239,8 +244,8 @@ goldfish-sensor-node> sensor_node
 
 按顺序检查：
 
-1. smart_home 首先打印 `Node gateway listening`；没有此日志时，先检查 `secrets.json` 是否
-   已写入正确 data 镜像。
+1. smart_home 首先打印 `Node gateway listening`；若出现 `Node gateway disabled`，本地 UI
+   仍可使用，但应先检查 `secrets.json` 是否已写入正确 data 镜像后重启应用。
 2. 两个 sensor_node 都打印启动信息，且没有 token/endpoint 配置错误。
 3. smart_home syslog 依次出现三条注册日志：
 
@@ -263,7 +268,8 @@ goldfish-sensor-node> sensor_node
 
 | 现象 | 首先检查 |
 |---|---|
-| smart_home 一启动即退出 | `/data/smart_home/secrets.json` 是否存在、version 是否为 1、token 是否非空 |
+| gateway 显示 `disabled` | `/data/smart_home/secrets.json` 是否存在、version 是否为 1、token 是否非空；本地 UI 不受影响 |
+| smart_home 因 gateway 启动失败退出 | 检查是否显式启用了 `SMART_HOME_NODE_GATEWAY_REQUIRED`；默认应安全降级 |
 | Node 不上线且 endpoint 为 `10.0.2.2` | `adb -s <smart-home-serial> forward tcp:18790 tcp:18790` 是否仍在；宿主机端口是否被占用 |
 | gateway 日志只有一个工具或没有工具 | 两个模拟器是否使用了不同 data 镜像；`node_id` 是否唯一；profile 是否与第 5 节一致 |
 | LLM 没有调用远程工具 | 先确认三条 `registered` 日志；再检查模型是否支持 tool calling、prompt 是否明确要求先查询后控制 |

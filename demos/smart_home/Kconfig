@@ -39,8 +39,19 @@ config SMART_HOME_NODE_GATEWAY_SECRETS_PATH
     default "/data/smart_home/secrets.json"
     help
       Version 1 secrets JSON containing node_gateway.shared_token. The
-      gateway refuses to start if this file is absent, malformed, or has an
-      empty token.
+      gateway refuses to listen if this file is absent, malformed, or has an
+      empty token. Unless SMART_HOME_NODE_GATEWAY_REQUIRED is selected, the
+      rest of smart_home continues to run in this case.
+
+config SMART_HOME_NODE_GATEWAY_REQUIRED
+    bool "Require Node gateway during smart_home startup"
+    default n
+    help
+      Fail smart_home startup if the Node gateway cannot read credentials,
+      allocate its worker, or listen on its configured port. Leave disabled
+      for normal product and UI use: the gateway becomes unavailable but
+      local tools and AI chat remain available. Enable for CI or dedicated
+      Node bring-up to fail fast on an invalid environment.
 
 config SMART_HOME_NODE_GATEWAY_BIND_HOST
     string "Node gateway bind address"

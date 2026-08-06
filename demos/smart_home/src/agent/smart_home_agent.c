@@ -11,6 +11,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <syslog.h>
 
 static const char g_system_prompt[] =
     "You are a smart home assistant running on an embedded device. "
@@ -66,6 +67,35 @@ static void smart_home_status_error(smart_home_agent_app_t *app,
              scope ? scope : "Subsystem",
              ret);
 }
+
+#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+static void smart_home_status_node_gateway_disabled(
+    smart_home_agent_app_t *app, int ret)
+{
+    const char *reason = "initialization failed";
+
+    if (!app) {
+        return;
+    }
+
+    if (ret == AGENT_ERROR_NOTFOUND) {
+        reason = "credentials file is missing";
+    } else if (ret == AGENT_ERROR_PARSE) {
+        reason = "credentials JSON is invalid";
+    } else if (ret == AGENT_ERROR_INVALID) {
+        reason = "credentials or gateway configuration is invalid";
+    } else if (ret == AGENT_ERROR_NOMEM) {
+        reason = "memory is unavailable";
+    } else if (ret == AGENT_ERROR_NETWORK) {
+        reason = "listen transport is unavailable";
+    }
+
+    snprintf(app->system_status.last_error,
+             sizeof(app->system_status.last_error),
+             "Node gateway disabled: %s (%d)", reason, ret);
+    syslog(LOG_WARNING, "smart_home: %s\n", app->system_status.last_error);
+}
+#endif
 
 static void smart_home_model_config_default(smart_home_model_config_t *config)
 {
@@ -187,9 +217,13 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
                                         &app->agent_mutex);
     app->system_status.node_gateway_status = ret;
     if (ret != AGENT_OK) {
+#ifdef CONFIG_SMART_HOME_NODE_GATEWAY_REQUIRED
         smart_home_status_error(app, "Node gateway", ret);
         smart_home_agent_app_deinit(app);
         return ret;
+#else
+        smart_home_status_node_gateway_disabled(app, ret);
+#endif
     }
 #endif
 

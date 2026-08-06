@@ -323,7 +323,14 @@ int smart_home_node_gateway_start(smart_home_node_gateway_t **gateway_out,
 
     rc = load_shared_token(shared_token, sizeof(shared_token));
     if (rc != CADDONS_OK) {
-        syslog(LOG_ERR, "smart_home: Node gateway secrets unavailable: %d\n", rc);
+        if (rc == CADDONS_ERR_NOT_FOUND) {
+            syslog(LOG_WARNING,
+                   "smart_home: Node gateway credentials file is missing: %s\n",
+                   CONFIG_SMART_HOME_NODE_GATEWAY_SECRETS_PATH);
+        } else {
+            syslog(LOG_WARNING,
+                   "smart_home: Node gateway credentials are invalid: %d\n", rc);
+        }
         goto fail;
     }
 
