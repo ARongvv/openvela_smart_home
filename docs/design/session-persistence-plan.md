@@ -1,9 +1,11 @@
 # cAGENT 会话持久化方案
 
-> 状态：2026-08-05，基于方案评审讨论落文。
+> 状态：2026-08-06，设计待实施。
 > 本文档定义 cAGENT **session 持久化**的目标、方案选型、接口设计与实施计划。
 > 与 `demos/smart_home/config/` 的持久化草案（settings/backends/policy/state/timers/secrets）
 > 同属"补齐 README 已知限制（暂无持久化）"的范畴，本方案聚焦**会话（对话历史）**。
+> 依赖关系：本方案的应用接入（P2）必须等待 config store 基础能力（config-store P1）与
+> 本文的 cAGENT 内核 API（本文 P1）均完成；当前尚未提供 `sessions.example.json`。
 
 ---
 
@@ -203,8 +205,8 @@ session_mgr.c"模式一致。）
 
 | 文件 | 改动 |
 |------|------|
-| `demos/smart_home/config/sessions.example.json` | 新增模板（空 messages 数组） |
-| `demos/smart_home/src/config/smart_home_config_store.c` | 挂进统一 config store：`sessions.json` 第 6 个文件，复用原子写（临时文件 + fsync + rename） |
+| `demos/smart_home/config/sessions.example.json` | **本文 P2 时新增**模板（空 messages 数组）；当前不存在 |
+| `demos/smart_home/src/config/smart_home_config_store.c` | 本文 P2 时挂进统一 config store，作为第 6 个文件，复用原子写与损坏处置 |
 | `demos/smart_home/src/agent/smart_home_agent.c` | 启动时 `import(读文件)`；每次 `agent_run` 结束后 `export(写文件)` |
 
 **保存时机**（讨论后建议）：
@@ -217,9 +219,10 @@ session_mgr.c"模式一致。）
 
 ### 7.2 与 config store 的关系
 
-`session.json` 与 backends/settings/policy/state/timers/secrets 共用一套
+`sessions.json` 与 backends/settings/policy/state/timers 共用一套
 `smart_home_config_store` 机制（cJSON 加载/校验/原子写/损坏回退），
-不另起炉灶。**secrets 相关字段（api_key/token）绝不进 sessions.json**。
+不另起炉灶。该文件在损坏时保留原文件、跳过恢复并创建新会话；**secrets 相关字段
+（api_key/token）绝不进 sessions.json**。
 
 ### 7.3 安全
 
@@ -267,7 +270,7 @@ cAGENT"核心是库、不绑平台"的定位。
 | 阶段 | 内容 | 依赖 |
 |------|------|------|
 | **P1** 内核 API | `agent_session_export/import` + Kconfig + host 单元测试（往返/非法/上限） | 无 |
-| **P2** 应用接入 | `sessions.example.json` + config store 挂载 + smart_home 启动恢复/运行后保存 | P1 |
+| **P2** 应用接入 | `sessions.example.json` + config store 挂载 + smart_home 启动恢复/运行后保存 | 本文 P1 + config-store P1 |
 | **P3**（可选）UI | Settings 页"清除会话"入口、会话状态显示 | P2 |
 | **P4**（可选）多会话 | 按 session_id 多文件管理（`sessions_<id>.json`） | P2，视比赛范围 |
 

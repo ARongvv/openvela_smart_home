@@ -12,7 +12,7 @@
     "read_skill": true
   },
   "remote_tool_defaults": {
-    "node": true,
-    "mcp": true
+    "node": false,
+    "mcp": false
   }
 }

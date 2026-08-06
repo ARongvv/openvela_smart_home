@@ -10,7 +10,7 @@
 | `state.example.json` | `/data/smart_home/state.json` | 本地设备和模拟环境状态 |
 | `policy.example.json` | `/data/smart_home/policy.json` | 本地工具开关和远程来源默认策略 |
 | `timers.example.json` | `/data/smart_home/timers.json` | 需要跨重启恢复的定时器 |
-| `secrets.example.json` | `/data/smart_home/secrets.json` | 仅用于无安全存储平台的明文后备方案 |
+| `secrets.example.json` | `/data/smart_home/secrets.json` | 敏感配置的专用加载路径；仅用于无安全存储平台的明文后备方案 |
 
 `/data/wapi.conf` 继续由 WAPI 独立管理，不复制到这些文件中。Skill、字体和图标仍位于
 `/data/res`，该目录不承载应用运行时写入。
@@ -19,7 +19,8 @@
 
 后端预设库与"当前选择"分离：`backends.json` 管理多份预设（新增后端 = 编辑 JSON +
 刷新，不重编译），`settings.json` 只存当前选中的 `active_backend_id`。编译期保留
-最小内置兜底（DeepSeek + Custom），仅用于 JSON 缺失/损坏/清空时保证系统可用。
+当前内置预设表（DeepSeek、Kimi、Qwen、OpenAI、Custom）是 JSON 缺失、损坏或清空时的
+唯一业务默认来源；实现时应由该表构造内存默认值，不能再维护一份容易漂移的静态 JSON。
 
 预设字段与 `smart_home_llm_backend_preset_t` 一一对应：
 `backend_id`（唯一）、`label`、`host`、`path`、`port`、`default_model`、
@@ -32,8 +33,12 @@ API key 不写入本文件，位于 `secrets.json`（敏感隔离）。
 
 - 所有文件必须包含整数 `version`；当前只接受 `1`，不静默兼容未知版本。
 - 文件大小、数组数量、字符串长度和枚举值必须有固定上限。
-- 保存使用同目录临时文件、刷新并原子 `rename`，不直接覆盖现有文件。
-- 配置损坏时保留原文件并回退内置非敏感默认值。
+- 保存使用同目录、带唯一 generation 的临时文件，完整写入并 `fsync` 后原子 `rename`，
+  不直接覆盖现有文件。
+- 配置损坏时始终保留原文件。backends/settings/state/timers 可回退内置非敏感默认值；
+  policy 必须 fail closed，远程副作用工具默认禁用。
+- 模板中的远程来源默认值同样为禁用；部署者经审查后才可在 `policy.json` 中显式启用
+  Node 或 MCP 工具。
 - JSON 中出现未知字段时记录告警，未知的安全相关字段应拒绝。
 - `secrets.json`、API key、共享 token 和 Authorization header 不得写入日志。
 
@@ -64,8 +69,20 @@ API key 不写入本文件，位于 `secrets.json`（敏感隔离）。
 加载时需要定义过期策略：建议已经过期的定时器标记为 missed 并交给 UI 展示，不在启动
 瞬间自动执行设备控制。
 
+## sessions.json 状态
+
+当前没有 `sessions.example.json`。它依赖 cAGENT 的 session export/import API，待
+`docs/design/session-persistence-plan.md` 的内核 P1 完成后，才作为第六类非敏感
+配置接入统一 store；在此之前，设备重启会创建新会话。
+
 ## secrets.json 限制
 
-`secrets.example.json` 中的值必须保持为空。真实设备应优先使用芯片安全存储；只有比赛演示
-或 Goldfish 环境允许把模板复制为 `secrets.json`。仓库已忽略本目录的 `secrets.json`，但
-设备端 `/data` 文件和 Goldfish data 镜像仍然是明文，不能视为安全介质。
+`secrets.example.json` 中的值必须保持为空。模型密钥按 `backend_id` 放入
+`model_api_keys` 映射；Node/MCP 凭据位于各自命名空间，避免把所有 token 混为一个字段。
+普通 `smart_home_config_store` 不加载、回退或写回此文件；缺少密钥只能禁用关联
+backend/provider，绝不能回退到源码或模板中的默认值。
+
+真实设备应优先使用芯片安全存储；只有比赛演示或 Goldfish 环境允许把模板复制为
+`secrets.json`。仓库已忽略本目录的 `secrets.json`，但设备端 `/data` 文件和 Goldfish data
+镜像仍然是明文，不能视为安全介质。当前实现只消费 Node gateway 的 shared token；模型
+密钥映射将在配置持久化 P0 的专用 secrets loader 落地后生效。
