@@ -250,13 +250,8 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
                                       &app->agent_mutex);
     app->system_status.mcp_bridge_status = ret;
     if (ret != AGENT_OK) {
-#ifdef CONFIG_SMART_HOME_MCP_BRIDGE_REQUIRED
-        smart_home_status_error(app, "MCP bridge", ret);
-        smart_home_agent_app_deinit(app);
-        return ret;
-#else
+        /* 手动发现模式下，配置错误只禁用 MCP，不影响本地和 Node 功能。 */
         smart_home_status_mcp_bridge_disabled(app, ret);
-#endif
     }
 #endif
 

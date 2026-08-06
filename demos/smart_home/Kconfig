@@ -114,13 +114,6 @@ config SMART_HOME_MCP_BRIDGE_SECRETS_PATH
       disabled when the config file is absent, malformed, or its allowlist
       is empty.
 
-config SMART_HOME_MCP_BRIDGE_REQUIRED
-    bool "Require MCP bridge during smart_home startup"
-    default n
-    help
-      Fail startup when MCP initialization or tool discovery fails. Leave
-      disabled for ordinary UI use: local and Node tools remain available.
-
 config SMART_HOME_MCP_BRIDGE_HTTP_HEADER_SIZE
     int "MCP HTTP response header buffer size"
     default 2048
@@ -128,6 +121,17 @@ config SMART_HOME_MCP_BRIDGE_HTTP_HEADER_SIZE
     help
       Bounded HTTP/1.1 header buffer for the direct plain-TCP MVP client.
       Servers with larger headers are rejected instead of consuming memory.
+
+config SMART_HOME_MCP_BRIDGE_DISCOVERY_STACKSIZE
+    int "MCP manual operation worker stack size"
+    default 16384
+    range 8192 65536
+    help
+      Stack for the worker that performs a manually requested TLS handshake
+      and initialize/tools/list exchange. The worker starts idle, so MCP
+      network I/O never delays the LVGL first screen. mbedTLS plus bounded
+      response parsing does not fit the default pthread stack. Use 65536
+      while diagnosing TLS stack usage on memory-rich targets.
 
 endif
 

@@ -129,6 +129,7 @@ typedef struct {
     lv_obj_t *settings_timeout_input;
     lv_obj_t *settings_max_tokens_input;
     lv_obj_t *settings_status_label;
+    lv_obj_t *settings_mcp_discover_btn;
     lv_obj_t *settings_tool_switches[SMART_HOME_TOOL_ACCESS_MAX];
 
     /* Device state (shared, NOT owned) */

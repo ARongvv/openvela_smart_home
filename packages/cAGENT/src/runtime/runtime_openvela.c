@@ -166,6 +166,31 @@ static int ov_tls_wait_fd(const ov_tls_ctx_t *ctx, short events,
     return poll(&descriptor, 1, (int)timeout_ms) > 0 ? 0 : -1;
 }
 
+static uint64_t ov_tls_monotonic_ms(void)
+{
+    struct timespec value;
+
+    if (clock_gettime(CLOCK_MONOTONIC, &value) != 0) {
+        return 0;
+    }
+    return (uint64_t)value.tv_sec * 1000u + (uint64_t)value.tv_nsec / 1000000u;
+}
+
+static uint32_t ov_tls_remaining_ms(uint64_t deadline_ms)
+{
+    uint64_t now = ov_tls_monotonic_ms();
+    uint64_t remaining;
+
+    if (!now || !deadline_ms) {
+        return 0u;
+    }
+    if (now >= deadline_ms) {
+        return 0u;
+    }
+    remaining = deadline_ms - now;
+    return remaining > UINT32_MAX ? UINT32_MAX : (uint32_t)remaining;
+}
+
 ov_tls_ctx_t *ov_tls_create(void)
 {
     ov_tls_ctx_t *ctx;
@@ -277,6 +302,8 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
 {
     int ret;
     const char *pers = "cagent_ov";
+    uint32_t effective_timeout_ms;
+    uint64_t deadline_ms;
 
     mbedtls_ssl_init(&ctx->ssl);
     mbedtls_ssl_config_init(&ctx->cfg);
@@ -293,8 +320,15 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
         return AGENT_ERROR_NETWORK;
     }
 
+    effective_timeout_ms = timeout_ms ? timeout_ms :
+                           CAGENT_OV_SOCKET_TIMEOUT_SEC * 1000u;
+    deadline_ms = ov_tls_monotonic_ms();
+    if (deadline_ms) {
+        deadline_ms += effective_timeout_ms;
+    }
+
     ov_tls_diag("connecting %s:%s (timeout %u ms)",
-                host, port, timeout_ms);
+                host, port, effective_timeout_ms);
     fflush(stdout);
 
     /* Use non-blocking connect with select() to enforce a timeout.
@@ -303,10 +337,10 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
      */
 
     {
-        unsigned int tsec = timeout_ms ? (timeout_ms / 1000u) :
-                                         CAGENT_OV_SOCKET_TIMEOUT_SEC;
-        struct timeval tv_conn = { .tv_sec = tsec ? tsec : 10,
-                                   .tv_usec = 0 };
+        struct timeval tv_conn = {
+            .tv_sec = (time_t)(effective_timeout_ms / 1000u),
+            .tv_usec = (suseconds_t)(effective_timeout_ms % 1000u) * 1000,
+        };
         struct addrinfo hints = { .ai_family = AF_INET,
                                   .ai_socktype = SOCK_STREAM };
         struct addrinfo *res = NULL;
@@ -346,8 +380,8 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
 
             ret = select(fd + 1, NULL, &wfds, NULL, &tv_conn);
             if (ret <= 0) {
-                ov_tls_diag("connect() timeout after %u sec",
-                            (unsigned)tv_conn.tv_sec);
+                ov_tls_diag("connect() timeout after %u ms",
+                            effective_timeout_ms);
                 close(fd);
                 freeaddrinfo(res);
                 return AGENT_ERROR_NETWORK;
@@ -426,6 +460,8 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
                         mbedtls_net_send, mbedtls_net_recv, NULL);
 
     while ((ret = mbedtls_ssl_handshake(&ctx->ssl)) != 0) {
+        uint32_t remaining_ms;
+
         if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
 #if defined(MBEDTLS_ERROR_C)
             char err_buf[128];
@@ -437,6 +473,15 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
 #endif
             ov_tls_diag_mbed("ssl_handshake", ret);
             return AGENT_ERROR_NETWORK;
+        }
+        remaining_ms = deadline_ms ? ov_tls_remaining_ms(deadline_ms) :
+                       effective_timeout_ms;
+        if (remaining_ms == 0u
+            || ov_tls_wait_fd(&ctx->net,
+                              ret == MBEDTLS_ERR_SSL_WANT_READ ? POLLIN : POLLOUT,
+                              remaining_ms) != 0) {
+            ov_tls_diag("TLS handshake timeout after %u ms", effective_timeout_ms);
+            return AGENT_ERROR_TIMEOUT;
         }
     }
 

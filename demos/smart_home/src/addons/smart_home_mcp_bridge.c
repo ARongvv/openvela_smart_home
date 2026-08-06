@@ -69,7 +69,11 @@ struct smart_home_mcp_bridge {
     bool sem_ready;
     bool state_mutex_ready;
     bool worker_started;
+    bool discover_requested;
     bool stopping;
+    /* 以下两个字段由 state_mutex 保护 */
+    smart_home_mcp_state_t state;
+    int discovery_error; /* CADDONS_*；READY 时为 0 */
     char session_id[CAGENT_ADDONS_MCP_SESSION_ID_SIZE + 1u];
     char content_type[96];
 };
@@ -471,21 +475,20 @@ static uint32_t smh_timeout_ms(uint64_t deadline_ms)
     return (uint32_t)(deadline_ms - now);
 }
 
-/* 把绝对 deadline 转为相对超时秒数（ov_tls_connect 用） */
-static uint32_t smh_timeout_sec(uint64_t deadline_ms)
-{
-    return smh_timeout_ms(deadline_ms) / 1000u + 1u;
-}
-
 /* 建立连接：is_tls 走 cAGENT ov_tls_connect，否则走 connect_socket */
 static int smh_conn_open(smh_conn_t *conn,
                          const caddons_http_request_t *request,
                          uint64_t deadline_ms)
 {
     char port_text[8];
+    int rc;
 
     memset(conn, 0, sizeof(*conn));
     conn->fd = -1;
+
+    if (deadline_ms && monotonic_ms() >= deadline_ms) {
+        return CADDONS_ERR_TIMEOUT;
+    }
 
     if (!request->is_tls) {
         conn->fd = connect_socket(request->host, request->port, deadline_ms);
@@ -497,13 +500,14 @@ static int smh_conn_open(smh_conn_t *conn,
         return CADDONS_ERR_NOMEM;
     }
     snprintf(port_text, sizeof(port_text), "%u", (unsigned int)request->port);
-    if (ov_tls_connect(conn->tls, request->host, port_text,
-                       smh_timeout_sec(deadline_ms))
-        != AGENT_OK) {
+    rc = ov_tls_connect(conn->tls, request->host, port_text,
+                        smh_timeout_ms(deadline_ms));
+    if (rc != AGENT_OK) {
         ov_tls_ctx_free(conn->tls);
         free(conn->tls);
         conn->tls = NULL;
-        return CADDONS_ERR_NETWORK;
+        return rc == AGENT_ERROR_TIMEOUT ? CADDONS_ERR_TIMEOUT :
+                                           CADDONS_ERR_NETWORK;
     }
     conn->fd = ov_tls_get_fd(conn->tls);
     return CADDONS_OK;
@@ -600,10 +604,18 @@ static int send_all(smh_conn_t *conn, const void *payload, size_t length,
 
         if (count > 0) {
             offset += (size_t)count;
-        } else if (count < 0 && (errno == EINTR || errno == EAGAIN
-                                 || errno == EWOULDBLOCK)) {
+        } else if (count < 0 && errno == EINTR) {
             continue;
+        } else if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            int rc = wait_fd(conn->fd, POLLOUT, deadline_ms);
+
+            if (rc != CADDONS_OK) {
+                return rc;
+            }
         } else {
+            if (errno == ETIMEDOUT) {
+                return CADDONS_ERR_TIMEOUT;
+            }
             return CADDONS_ERR_NETWORK;
         }
     }
@@ -621,10 +633,18 @@ static int receive_exact(smh_conn_t *conn, char *output, size_t length,
 
         if (count > 0) {
             offset += (size_t)count;
-        } else if (count < 0 && (errno == EINTR || errno == EAGAIN
-                                 || errno == EWOULDBLOCK)) {
+        } else if (count < 0 && errno == EINTR) {
             continue;
+        } else if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            int rc = wait_fd(conn->fd, POLLIN, deadline_ms);
+
+            if (rc != CADDONS_OK) {
+                return rc;
+            }
         } else {
+            if (errno == ETIMEDOUT) {
+                return CADDONS_ERR_TIMEOUT;
+            }
             return CADDONS_ERR_NETWORK;
         }
     }
@@ -645,10 +665,18 @@ static int read_headers(smh_conn_t *conn, char *output, size_t output_size,
 
         if (count == 1) {
             used++;
-        } else if (count < 0 && (errno == EINTR || errno == EAGAIN
-                                 || errno == EWOULDBLOCK)) {
+        } else if (count < 0 && errno == EINTR) {
             continue;
+        } else if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            int rc = wait_fd(conn->fd, POLLIN, deadline_ms);
+
+            if (rc != CADDONS_OK) {
+                return rc;
+            }
         } else {
+            if (errno == ETIMEDOUT) {
+                return CADDONS_ERR_TIMEOUT;
+            }
             return CADDONS_ERR_NETWORK;
         }
         if (used >= 4u && memcmp(output + used - 4u, "\r\n\r\n", 4u) == 0) {
@@ -904,6 +932,7 @@ static void *mutation_worker(void *argument)
 
     for (;;) {
         int rc;
+        bool discover = false;
 
         do {
             rc = sem_wait(&bridge->mutation_sem);
@@ -911,6 +940,37 @@ static void *mutation_worker(void *argument)
         if (rc < 0) {
             return NULL;
         }
+
+        pthread_mutex_lock(&bridge->state_mutex);
+        if (!bridge->stopping && bridge->discover_requested) {
+            bridge->discover_requested = false;
+            discover = true;
+        }
+        pthread_mutex_unlock(&bridge->state_mutex);
+
+        /* The operation worker owns the synchronous network exchange. It is
+         * deliberately separate from LVGL and uses the configured large
+         * stack, but discovery only runs after an explicit request. */
+        if (discover) {
+            /* A manual retry starts a fresh Streamable HTTP session.  This
+             * also queues removal of tools from a previous successful
+             * discovery before the new catalog is imported. */
+            (void)caddons_mcp_bridge_stop(bridge->bridge);
+            rc = caddons_mcp_bridge_start(bridge->bridge);
+
+            pthread_mutex_lock(&bridge->state_mutex);
+            bridge->discovery_error = (rc == CADDONS_OK) ? 0 : rc;
+            bridge->state = (rc == CADDONS_OK) ? SMART_HOME_MCP_STATE_READY
+                                               : SMART_HOME_MCP_STATE_FAILED;
+            pthread_mutex_unlock(&bridge->state_mutex);
+
+            if (rc == CADDONS_OK) {
+                syslog(LOG_INFO, "smart_home: MCP discovery succeeded\n");
+            } else {
+                syslog(LOG_ERR, "smart_home: MCP discovery failed: %d\n", rc);
+            }
+        }
+
         rc = apply_pending_mutations(bridge);
         if (rc != CADDONS_OK && rc != CADDONS_ERR_NOT_FOUND) {
             continue;
@@ -937,6 +997,14 @@ static int start_worker(smart_home_mcp_bridge_t *bridge)
     if (pthread_attr_init(&attributes) != 0) {
         return CADDONS_ERR_INTERNAL;
     }
+#ifdef __NuttX__
+    rc = pthread_attr_setstacksize(
+        &attributes, CONFIG_SMART_HOME_MCP_BRIDGE_DISCOVERY_STACKSIZE);
+    if (rc != 0) {
+        pthread_attr_destroy(&attributes);
+        return CADDONS_ERR_INVALID;
+    }
+#endif
     rc = pthread_create(&bridge->mutation_worker, &attributes, mutation_worker, bridge);
     pthread_attr_destroy(&attributes);
     if (rc != 0) {
@@ -951,13 +1019,16 @@ static void destroy_bridge(smart_home_mcp_bridge_t *bridge)
     if (!bridge) {
         return;
     }
-    if (bridge->bridge) {
-        (void)caddons_mcp_bridge_stop(bridge->bridge);
-    }
+    /* Mark the worker stopping before waking it. caddons_mcp_bridge_stop()
+     * may wait for an in-flight HTTP callback to finish its deadline. */
     if (bridge->state_mutex_ready) {
         pthread_mutex_lock(&bridge->state_mutex);
         bridge->stopping = true;
+        bridge->discover_requested = false;
         pthread_mutex_unlock(&bridge->state_mutex);
+    }
+    if (bridge->bridge) {
+        (void)caddons_mcp_bridge_stop(bridge->bridge);
     }
     if (bridge->sem_ready) {
         sem_post(&bridge->mutation_sem);
@@ -1033,12 +1104,12 @@ int smart_home_mcp_bridge_start(smart_home_mcp_bridge_t **bridge_out,
         rc = CADDONS_ERR_INVALID;
         goto fail;
     }
-    rc = caddons_mcp_bridge_start(bridge->bridge);
-    if (rc != CADDONS_OK) {
-        goto fail;
-    }
+    pthread_mutex_lock(&bridge->state_mutex);
+    bridge->state = SMART_HOME_MCP_STATE_IDLE;
+    bridge->discovery_error = 0;
+    pthread_mutex_unlock(&bridge->state_mutex);
     *bridge_out = bridge;
-    syslog(LOG_INFO, "smart_home: MCP bridge connected to %s:%u%s\n",
+    syslog(LOG_INFO, "smart_home: MCP bridge ready; discovery is manual: %s:%u%s\n",
            config.host, (unsigned int)config.port, config.path);
     secure_clear(&settings, sizeof(settings));
     return AGENT_OK;
@@ -1047,6 +1118,75 @@ fail:
     secure_clear(&settings, sizeof(settings));
     destroy_bridge(bridge);
     return caddons_error_to_agent(rc);
+}
+
+int smart_home_mcp_bridge_request_discover(smart_home_mcp_bridge_t *bridge)
+{
+    if (!bridge || !bridge->bridge || !bridge->state_mutex_ready || !bridge->sem_ready) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    pthread_mutex_lock(&bridge->state_mutex);
+    if (bridge->stopping) {
+        pthread_mutex_unlock(&bridge->state_mutex);
+        return AGENT_ERROR_BUSY;
+    }
+    if (bridge->state == SMART_HOME_MCP_STATE_CONNECTING
+        || bridge->discover_requested) {
+        pthread_mutex_unlock(&bridge->state_mutex);
+        return AGENT_ERROR_BUSY;
+    }
+    bridge->discover_requested = true;
+    bridge->state = SMART_HOME_MCP_STATE_CONNECTING;
+    bridge->discovery_error = 0;
+    pthread_mutex_unlock(&bridge->state_mutex);
+    sem_post(&bridge->mutation_sem);
+    syslog(LOG_INFO, "smart_home: MCP discovery requested\n");
+    return AGENT_OK;
+}
+
+int smart_home_mcp_bridge_get_state(smart_home_mcp_bridge_t *bridge,
+                                    smart_home_mcp_state_t *state,
+                                    int *last_error)
+{
+    if (!bridge || !state) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    pthread_mutex_lock(&bridge->state_mutex);
+    *state = bridge->state;
+    if (last_error) {
+        *last_error = bridge->discovery_error;
+    }
+    pthread_mutex_unlock(&bridge->state_mutex);
+    return AGENT_OK;
+}
+
+int smart_home_mcp_bridge_wait_ready(smart_home_mcp_bridge_t *bridge,
+                                     uint32_t timeout_ms)
+{
+    uint64_t deadline;
+    smart_home_mcp_state_t state;
+    int last_error = 0;
+
+    if (!bridge) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    deadline = monotonic_ms() + timeout_ms;
+    for (;;) {
+        (void)smart_home_mcp_bridge_get_state(bridge, &state, &last_error);
+        if (state == SMART_HOME_MCP_STATE_READY) {
+            return AGENT_OK;
+        }
+        if (state == SMART_HOME_MCP_STATE_FAILED) {
+            return caddons_error_to_agent(last_error);
+        }
+        if (monotonic_ms() >= deadline) {
+            return AGENT_ERROR_TIMEOUT;
+        }
+        usleep(20000);
+    }
 }
 
 void smart_home_mcp_bridge_stop(smart_home_mcp_bridge_t **bridge_ptr)

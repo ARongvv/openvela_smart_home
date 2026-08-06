@@ -7,6 +7,9 @@
 #include "../../config/smart_home_backends.h"
 #include "../../net/smart_home_network.h"
 #include "../../net/smart_home_wifi.h"
+#ifdef CONFIG_SMART_HOME_MCP_BRIDGE
+#include "../../addons/smart_home_mcp_bridge.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -217,6 +220,35 @@ static void system_status_toggle_event(lv_event_t *event)
         }
     }
 }
+
+#ifdef CONFIG_SMART_HOME_MCP_BRIDGE
+static void mcp_discover_event(lv_event_t *event)
+{
+    smart_home_lvgl_t *ui = (smart_home_lvgl_t *)lv_event_get_user_data(event);
+    int ret;
+
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED || !ui || !ui->app
+        || !ui->app->mcp_bridge) {
+        return;
+    }
+
+    ret = smart_home_mcp_bridge_request_discover(ui->app->mcp_bridge);
+    if (ret == AGENT_OK) {
+        set_settings_status(ui,
+                            "MCP discovery requested.",
+                            SMART_HOME_UI_COLOR_TEXT_SECONDARY);
+    } else if (ret == AGENT_ERROR_BUSY) {
+        set_settings_status(ui,
+                            "MCP discovery is already running.",
+                            SMART_HOME_UI_COLOR_WARNING);
+    } else {
+        char message[64];
+
+        snprintf(message, sizeof(message), "MCP discovery request failed (%d).", ret);
+        set_settings_status(ui, message, SMART_HOME_UI_COLOR_DANGER);
+    }
+}
+#endif
 
 static void sync_tool_switch(smart_home_lvgl_t *ui, size_t index)
 {
@@ -613,10 +645,10 @@ static lv_color_t subsystem_status_color(int status)
     return SMART_HOME_UI_COLOR_WARNING;
 }
 
-static void create_status_row(lv_obj_t *parent,
-                              const char *name,
-                              const char *value,
-                              lv_color_t value_color)
+static lv_obj_t *create_status_row(lv_obj_t *parent,
+                                   const char *name,
+                                   const char *value,
+                                   lv_color_t value_color)
 {
     lv_obj_t *row;
     lv_obj_t *label;
@@ -643,6 +675,7 @@ static void create_status_row(lv_obj_t *parent,
                                          12);
     lv_obj_set_flex_grow(label, 1);
     lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    return label;
 }
 
 static int network_status_checked(const smart_home_network_status_t *network)
@@ -853,14 +886,34 @@ static const char *mcp_bridge_status_text(const smart_home_agent_app_t *app,
 #else
     int status = app ? app->system_status.mcp_bridge_status :
                        SMART_HOME_STATUS_UNKNOWN;
+    smart_home_mcp_state_t state;
+    int last_error = 0;
 
-    if (status == AGENT_OK) {
-        return "Connected";
-    }
     if (status == SMART_HOME_STATUS_UNKNOWN) {
         return "Not checked";
     }
-    snprintf(buffer, size, "Disabled (%d)", status);
+    if (status != AGENT_OK) {
+        snprintf(buffer, size, "Disabled (%d)", status);
+        return buffer;
+    }
+    /* Bridge creation does not access the network. Discovery is a manual
+     * operation launched from Settings. */
+    if (!app->mcp_bridge
+        || smart_home_mcp_bridge_get_state(app->mcp_bridge,
+                                           &state,
+                                           &last_error) != AGENT_OK) {
+        return "Not checked";
+    }
+    if (state == SMART_HOME_MCP_STATE_CONNECTING) {
+        return "Connecting...";
+    }
+    if (state == SMART_HOME_MCP_STATE_IDLE) {
+        return "Manual";
+    }
+    if (state == SMART_HOME_MCP_STATE_READY) {
+        return "Connected";
+    }
+    snprintf(buffer, size, "Failed (%d)", last_error);
     return buffer;
 #endif
 }
@@ -871,10 +924,85 @@ static lv_color_t mcp_bridge_status_color(const smart_home_agent_app_t *app)
     (void)app;
     return SMART_HOME_UI_COLOR_TEXT_MUTED;
 #else
-    return subsystem_status_color(app ? app->system_status.mcp_bridge_status :
-                                        SMART_HOME_STATUS_UNKNOWN);
+    int status = app ? app->system_status.mcp_bridge_status :
+                       SMART_HOME_STATUS_UNKNOWN;
+    smart_home_mcp_state_t state;
+
+    if (status != AGENT_OK) {
+        return subsystem_status_color(status);
+    }
+    if (app->mcp_bridge
+        && smart_home_mcp_bridge_get_state(app->mcp_bridge,
+                                           &state,
+                                           NULL) == AGENT_OK) {
+        if (state == SMART_HOME_MCP_STATE_CONNECTING) {
+            return SMART_HOME_UI_COLOR_WARNING;
+        }
+        if (state == SMART_HOME_MCP_STATE_IDLE) {
+            return SMART_HOME_UI_COLOR_TEXT_MUTED;
+        }
+        if (state == SMART_HOME_MCP_STATE_READY) {
+            return SMART_HOME_UI_COLOR_SUCCESS;
+        }
+        return SMART_HOME_UI_COLOR_DANGER;
+    }
+    return subsystem_status_color(status);
 #endif
 }
+
+#ifdef CONFIG_SMART_HOME_MCP_BRIDGE
+/* MCP discovery is manually requested, so keep this timer alive for future
+ * requests and refresh both the status row and its command button. */
+static lv_obj_t *s_mcp_status_label;
+static lv_obj_t *s_mcp_discover_button;
+static const smart_home_agent_app_t *s_mcp_app;
+static lv_timer_t *s_mcp_timer;
+
+static void mcp_status_timer_cb(lv_timer_t *timer)
+{
+    char buffer[32];
+    smart_home_mcp_state_t state;
+
+    (void)timer;
+    if (!s_mcp_status_label || !s_mcp_app || !s_mcp_app->mcp_bridge) {
+        return;
+    }
+
+    lv_label_set_text(s_mcp_status_label,
+                      mcp_bridge_status_text(s_mcp_app,
+                                             buffer,
+                                             sizeof(buffer)));
+    lv_obj_set_style_text_color(s_mcp_status_label,
+                                mcp_bridge_status_color(s_mcp_app),
+                                0);
+
+    if (smart_home_mcp_bridge_get_state(s_mcp_app->mcp_bridge,
+                                        &state,
+                                        NULL) == AGENT_OK
+        && s_mcp_discover_button) {
+        if (state == SMART_HOME_MCP_STATE_CONNECTING) {
+            lv_obj_add_state(s_mcp_discover_button, LV_STATE_DISABLED);
+        } else {
+            lv_obj_clear_state(s_mcp_discover_button, LV_STATE_DISABLED);
+        }
+    }
+}
+
+void smart_home_lvgl_settings_deinit(void)
+{
+    if (s_mcp_timer) {
+        lv_timer_delete(s_mcp_timer);
+        s_mcp_timer = NULL;
+    }
+    s_mcp_status_label = NULL;
+    s_mcp_discover_button = NULL;
+    s_mcp_app = NULL;
+}
+#else
+void smart_home_lvgl_settings_deinit(void)
+{
+}
+#endif
 
 static const char *agent_status_text(const smart_home_agent_app_t *app,
                                      char *buffer,
@@ -1042,10 +1170,41 @@ static void create_system_status_card(lv_obj_t *content,
                       node_gateway_status_text(app, buffer, sizeof(buffer)),
                       node_gateway_status_color(app));
 
+#ifdef CONFIG_SMART_HOME_MCP_BRIDGE
+    s_mcp_status_label =
+        create_status_row(body,
+                          "MCP Bridge",
+                          mcp_bridge_status_text(app, buffer, sizeof(buffer)),
+                          mcp_bridge_status_color(app));
+    s_mcp_app = app;
+    if (s_mcp_timer) {
+        lv_timer_delete(s_mcp_timer);
+        s_mcp_timer = NULL;
+    }
+    if (s_mcp_status_label && s_mcp_app && s_mcp_app->mcp_bridge) {
+        s_mcp_timer = lv_timer_create(mcp_status_timer_cb, 1000, NULL);
+    }
+    s_mcp_discover_button = lv_btn_create(body);
+    lv_obj_remove_style_all(s_mcp_discover_button);
+    lv_obj_set_size(s_mcp_discover_button, 112, 32);
+    lv_obj_set_style_radius(s_mcp_discover_button, 6, 0);
+    smart_home_lvgl_set_bg(s_mcp_discover_button, SMART_HOME_UI_COLOR_PRIMARY);
+    lv_obj_add_event_cb(s_mcp_discover_button,
+                        mcp_discover_event,
+                        LV_EVENT_CLICKED,
+                        ui);
+    label = smart_home_lvgl_label_create(s_mcp_discover_button,
+                                         "Discover MCP",
+                                         lv_color_white(),
+                                         12);
+    lv_obj_center(label);
+    ui->settings_mcp_discover_btn = s_mcp_discover_button;
+#else
     create_status_row(body,
                       "MCP Bridge",
                       mcp_bridge_status_text(app, buffer, sizeof(buffer)),
                       mcp_bridge_status_color(app));
+#endif
 
     snprintf(value, sizeof(value), "%d devices", device_count);
     create_status_row(body,

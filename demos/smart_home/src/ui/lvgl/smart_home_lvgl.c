@@ -73,6 +73,7 @@ void smart_home_lvgl_deinit(smart_home_lvgl_t *ui)
         return;
     }
 
+    smart_home_lvgl_settings_deinit();
     if (ui->screen_panel) {
         lv_obj_del(ui->screen_panel);
     }

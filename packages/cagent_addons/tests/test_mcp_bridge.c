@@ -159,6 +159,17 @@ static void test_start_discover_and_call(void)
     assert(caddons_mcp_bridge_stop(bridge) == CADDONS_OK);
     apply_all(catalog, agent);
     assert(caddons_remote_catalog_list(catalog, tools, 2) == 0);
+
+    /* Settings may request discovery again. A fresh start must not reuse the
+     * old session and must repopulate the catalog after its removal. */
+    assert(caddons_mcp_bridge_start(bridge) == CADDONS_OK);
+    assert(caddons_remote_catalog_list(catalog, tools, 2) == 1);
+    assert(strcmp(tools[0].descriptor.public_name, "mcp_weather_get_weather") == 0);
+    apply_all(catalog, agent);
+    assert(caddons_mcp_bridge_stop(bridge) == CADDONS_OK);
+    apply_all(catalog, agent);
+    assert(caddons_remote_catalog_list(catalog, tools, 2) == 0);
+
     agent_destroy(agent);
     caddons_mcp_bridge_destroy(bridge);
     caddons_remote_catalog_destroy(catalog);
