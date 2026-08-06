@@ -20,6 +20,14 @@ config SMART_HOME_DEMO_PRIORITY
     int "Smart home demo task priority"
     default 100
 
+config SMART_HOME_MAX_BACKENDS
+    int "Maximum LLM backend presets in backends.json"
+    default 8
+    help
+      Upper bound for the backends array in /data/smart_home/backends.json.
+      backends.json is loaded by smart_home_config_store; exceeding this
+      limit causes the file to be rejected and built-in presets to be used.
+
 config SMART_HOME_NODE_GATEWAY
     bool "OpenClaw Node gateway"
     default n

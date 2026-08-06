@@ -9,6 +9,7 @@ ifneq ($(CONFIG_SMART_HOME_DEMO),)
     CSRCS   += src/addons/smart_home_node_gateway.c
   endif
   CSRCS     += src/config/smart_home_backends.c
+  CSRCS     += src/config/smart_home_config_store.c
   CSRCS     += src/device/smart_home_device.c
   CSRCS     += src/net/smart_home_network.c
   CSRCS     += src/net/smart_home_wifi.c

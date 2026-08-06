@@ -3,6 +3,7 @@
 #include <stddef.h>
 
 #include <agent.h>
+#include <cJSON.h>
 
 #define SMART_HOME_MAX_DEVICES 8
 #define SMART_HOME_ROOM_NAME_SIZE 16
@@ -35,6 +36,21 @@ typedef struct {
 } smart_home_state_t;
 
 void smart_home_device_init(smart_home_state_t *state);
+
+/* ── 序列化（state.json 持久化用） ── */
+
+/**
+ * 将 typed state 序列化为 cJSON（version 1 + devices + environment）。
+ * 返回堆 cJSON *，调用者 cJSON_Delete 释放；失败返回 NULL。
+ */
+cJSON *smart_home_device_state_to_json(const smart_home_state_t *state);
+
+/**
+ * 从 cJSON 恢复 typed state（覆盖式）。
+ * @return AGENT_OK 或 AGENT_ERROR_PARSE / LIMIT / INVALID
+ */
+int smart_home_device_state_from_json(smart_home_state_t *state,
+                                      const cJSON *root);
 
 const char *smart_home_device_type_name(smart_home_device_type_t type);
 smart_home_device_type_t smart_home_device_type_from_index(int index);

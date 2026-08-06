@@ -163,6 +163,9 @@ const char *smart_home_ac_fan_speed_name(int speed)
 int smart_home_ac_parse_mode(const char *name)
 {
     if (!name) {
+        return -1;
+    }
+    if (strcmp(name, "cool") == 0) {
         return 0;
     }
     if (strcmp(name, "heat") == 0) {
@@ -177,13 +180,13 @@ int smart_home_ac_parse_mode(const char *name)
     if (strcmp(name, "auto") == 0) {
         return 4;
     }
-    return 0;
+    return -1;
 }
 
 int smart_home_ac_parse_fan_speed(const char *name)
 {
     if (!name) {
-        return 3;
+        return -1;
     }
     if (strcmp(name, "low") == 0) {
         return 0;
@@ -194,7 +197,10 @@ int smart_home_ac_parse_fan_speed(const char *name)
     if (strcmp(name, "high") == 0) {
         return 2;
     }
-    return 3;
+    if (strcmp(name, "auto") == 0) {
+        return 3;
+    }
+    return -1;
 }
 
 static void init_device_defaults(smart_home_device_t *device,
@@ -676,4 +682,269 @@ int smart_home_device_register_context(agent_t *agent,
     provider.user_data = state;
 
     return agent_register_context_provider(agent, &provider);
+}
+
+/* ── 序列化（state.json 持久化用） ── */
+
+cJSON *smart_home_device_state_to_json(const smart_home_state_t *state)
+{
+    cJSON *root;
+    cJSON *devices;
+    int count;
+    int i;
+
+    if (!state) {
+        return NULL;
+    }
+
+    root = cJSON_CreateObject();
+    if (!root) {
+        return NULL;
+    }
+    cJSON_AddNumberToObject(root, "version", 1);
+
+    devices = cJSON_AddArrayToObject(root, "devices");
+    if (!devices) {
+        cJSON_Delete(root);
+        return NULL;
+    }
+
+    count = smart_home_device_count(state);
+    for (i = 0; i < count; i++) {
+        const smart_home_device_t *device =
+            smart_home_device_get_const_by_slot(state, i);
+        cJSON *item;
+
+        if (!device) {
+            continue;
+        }
+        item = cJSON_CreateObject();
+        if (!item) {
+            cJSON_Delete(root);
+            return NULL;
+        }
+        cJSON_AddNumberToObject(item, "id", device->id);
+        cJSON_AddStringToObject(item, "room", device->room);
+        cJSON_AddStringToObject(item, "name", device->name);
+        cJSON_AddStringToObject(item, "type",
+                                smart_home_device_type_name(device->type));
+        cJSON_AddBoolToObject(item, "on", device->on ? 1 : 0);
+        if (device->type == SMART_HOME_DEVICE_LIGHT) {
+            cJSON_AddNumberToObject(item, "brightness", device->brightness);
+        } else if (device->type == SMART_HOME_DEVICE_AC) {
+            cJSON_AddNumberToObject(item, "temperature", device->temperature);
+            cJSON_AddStringToObject(item, "mode",
+                                    smart_home_ac_mode_name(device->ac_mode));
+            cJSON_AddStringToObject(item, "fan_speed",
+                                    smart_home_ac_fan_speed_name(
+                                        device->ac_fan_speed));
+        }
+        cJSON_AddItemToArray(devices, item);
+    }
+
+    {
+        cJSON *env = cJSON_CreateObject();
+        if (!env) {
+            cJSON_Delete(root);
+            return NULL;
+        }
+        cJSON_AddNumberToObject(env, "temperature", state->env_temperature);
+        cJSON_AddNumberToObject(env, "humidity", state->env_humidity);
+        cJSON_AddNumberToObject(env, "ambient_light", state->env_light);
+        cJSON_AddItemToObject(root, "environment", env);
+    }
+
+    return root;
+}
+
+int smart_home_device_state_from_json(smart_home_state_t *state,
+                                      const cJSON *root)
+{
+    const cJSON *devices;
+    const cJSON *env;
+    const cJSON *item;
+    smart_home_state_t tmp;
+    int i;
+
+    if (!state || !root || !cJSON_IsObject(root)) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    devices = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    if (!devices || !cJSON_IsArray(devices)) {
+        return AGENT_ERROR_PARSE;
+    }
+
+    /* 先解析到临时 state，全部合法才提交，避免半恢复 */
+    memset(&tmp, 0, sizeof(tmp));
+    tmp.next_device_id = 1;
+
+    cJSON_ArrayForEach(item, devices) {
+        const cJSON *id;
+        const cJSON *room;
+        const cJSON *name;
+        const cJSON *type;
+        const cJSON *on;
+        const char *type_name;
+        int device_id;
+        int slot;
+
+        if (!cJSON_IsObject(item)) {
+            return AGENT_ERROR_PARSE;
+        }
+        id = cJSON_GetObjectItemCaseSensitive(item, "id");
+        room = cJSON_GetObjectItemCaseSensitive(item, "room");
+        name = cJSON_GetObjectItemCaseSensitive(item, "name");
+        type = cJSON_GetObjectItemCaseSensitive(item, "type");
+        on = cJSON_GetObjectItemCaseSensitive(item, "on");
+        if (!cJSON_IsNumber(id) || id->valueint <= 0 ||
+            !cJSON_IsString(room) || !cJSON_IsString(name) ||
+            !cJSON_IsString(type) || !cJSON_IsBool(on)) {
+            return AGENT_ERROR_PARSE;
+        }
+
+        /* 校验 JSON id：正数且唯一 */
+        {
+            int j;
+            for (j = 0; j < SMART_HOME_MAX_DEVICES; j++) {
+                if (tmp.devices[j].used && tmp.devices[j].id == id->valueint) {
+                    return AGENT_ERROR_PARSE; /* 重复 id */
+                }
+            }
+        }
+
+        /* 保留 JSON id：device_add 用自增 id，这里覆盖为 JSON 中的稳定 id，
+         * 保证重启后设备 id 不变（工具/UI 按 id 操作依赖此稳定性） */
+        type_name = type->valuestring;
+        if (strcmp(type_name, "light") == 0) {
+            slot = smart_home_device_add(&tmp,
+                                         room->valuestring,
+                                         name->valuestring,
+                                         SMART_HOME_DEVICE_LIGHT,
+                                         &device_id);
+            if (slot < 0) {
+                return AGENT_ERROR_LIMIT;
+            }
+            {
+                smart_home_device_t *dev =
+                    smart_home_device_find_by_id(&tmp, device_id);
+                if (!dev) {
+                    return AGENT_ERROR_PARSE;
+                }
+                dev->id = id->valueint; /* 保留 JSON 稳定 id */
+                if (tmp.next_device_id <= id->valueint) {
+                    tmp.next_device_id = id->valueint + 1;
+                }
+            }
+
+            /* 校验/应用亮度 */
+            {
+                const cJSON *brightness =
+                    cJSON_GetObjectItemCaseSensitive(item, "brightness");
+                smart_home_device_t *dev =
+                    smart_home_device_find_by_id(&tmp, device_id);
+                if (!dev) {
+                    return AGENT_ERROR_PARSE;
+                }
+                if (brightness) {
+                    if (!cJSON_IsNumber(brightness) ||
+                        brightness->valueint < 0 ||
+                        brightness->valueint > 100) {
+                        return AGENT_ERROR_PARSE;
+                    }
+                    dev->brightness = brightness->valueint;
+                }
+                dev->on = on->valueint ? 1 : 0;
+            }
+        } else if (strcmp(type_name, "ac") == 0) {
+            const cJSON *temperature;
+            const cJSON *mode;
+            const cJSON *fan_speed;
+            smart_home_device_t *dev;
+
+            slot = smart_home_device_add(&tmp,
+                                         room->valuestring,
+                                         name->valuestring,
+                                         SMART_HOME_DEVICE_AC,
+                                         &device_id);
+            if (slot < 0) {
+                return AGENT_ERROR_LIMIT;
+            }
+            dev = smart_home_device_find_by_id(&tmp, device_id);
+            if (!dev) {
+                return AGENT_ERROR_PARSE;
+            }
+            dev->id = id->valueint; /* 保留 JSON 稳定 id */
+            if (tmp.next_device_id <= id->valueint) {
+                tmp.next_device_id = id->valueint + 1;
+            }
+            dev->on = on->valueint ? 1 : 0;
+
+            temperature = cJSON_GetObjectItemCaseSensitive(item, "temperature");
+            mode = cJSON_GetObjectItemCaseSensitive(item, "mode");
+            fan_speed = cJSON_GetObjectItemCaseSensitive(item, "fan_speed");
+            if (temperature) {
+                if (!cJSON_IsNumber(temperature) ||
+                    temperature->valueint < 16 ||
+                    temperature->valueint > 30) {
+                    return AGENT_ERROR_PARSE;
+                }
+                dev->temperature = temperature->valueint;
+            }
+            if (mode) {
+                int m;
+                if (!cJSON_IsString(mode)) {
+                    return AGENT_ERROR_PARSE;
+                }
+                m = smart_home_ac_parse_mode(mode->valuestring);
+                if (m < 0) {
+                    return AGENT_ERROR_PARSE;
+                }
+                dev->ac_mode = m;
+            }
+            if (fan_speed) {
+                int f;
+                if (!cJSON_IsString(fan_speed)) {
+                    return AGENT_ERROR_PARSE;
+                }
+                f = smart_home_ac_parse_fan_speed(fan_speed->valuestring);
+                if (f < 0) {
+                    return AGENT_ERROR_PARSE;
+                }
+                dev->ac_fan_speed = f;
+            }
+        } else {
+            return AGENT_ERROR_PARSE;
+        }
+    }
+
+    /* environment */
+    env = cJSON_GetObjectItemCaseSensitive(root, "environment");
+    if (env && cJSON_IsObject(env)) {
+        const cJSON *t = cJSON_GetObjectItemCaseSensitive(env, "temperature");
+        const cJSON *h = cJSON_GetObjectItemCaseSensitive(env, "humidity");
+        const cJSON *l = cJSON_GetObjectItemCaseSensitive(env, "ambient_light");
+        if (t) {
+            if (!cJSON_IsNumber(t) || t->valueint < 0 || t->valueint > 45) {
+                return AGENT_ERROR_PARSE;
+            }
+            tmp.env_temperature = t->valueint;
+        }
+        if (h) {
+            if (!cJSON_IsNumber(h) || h->valueint < 0 || h->valueint > 100) {
+                return AGENT_ERROR_PARSE;
+            }
+            tmp.env_humidity = h->valueint;
+        }
+        if (l) {
+            if (!cJSON_IsNumber(l) || l->valueint < 0 || l->valueint > 1000) {
+                return AGENT_ERROR_PARSE;
+            }
+            tmp.env_light = l->valueint;
+        }
+    }
+
+    /* 全部合法，提交 */
+    *state = tmp;
+    return AGENT_OK;
 }

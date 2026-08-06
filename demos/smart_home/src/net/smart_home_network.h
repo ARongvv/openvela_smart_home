@@ -7,8 +7,6 @@
 #ifndef SMART_HOME_NETWORK_H
 #define SMART_HOME_NETWORK_H
 
-#include <nuttx/compiler.h>
-
 #include <stdbool.h>
 
 /****************************************************************************
