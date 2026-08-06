@@ -84,8 +84,8 @@ int smart_home_config_store_save(const char *path, const cJSON *root);
 #define CONFIG_SMART_HOME_DEMO_DATA_ROOT "/data"
 #endif
 
-#ifndef CONFIG_SMART_HOME_CONFIG_DIR
-#define CONFIG_SMART_HOME_CONFIG_DIR CONFIG_SMART_HOME_DEMO_DATA_ROOT "/smart_home"
+#ifndef SMART_HOME_CONFIG_DIR
+#define SMART_HOME_CONFIG_DIR CONFIG_SMART_HOME_DEMO_DATA_ROOT "/smart_home"
 #endif
 
 #ifndef CONFIG_SMART_HOME_MAX_BACKENDS
