@@ -1,5 +1,12 @@
 # smart_home Node gateway 联调
 
+> 状态：2026-08-05，代码已合入（commit `3e94246`），**尚未完成板级验证**。
+> 固件未用新 defconfig 重新编译，两节点演示未在 QEMU 上跑通过。
+> 本文中所有标注"待验证"的步骤以首次联调结果为准。
+>
+> 设计与容量的事实来源：`docs/cagent-addons-design-rev2.md`；
+> 库层契约：`packages/cagent_addons/include/cagent_addons/*.h`。
+
 启用 `CONFIG_SMART_HOME_NODE_GATEWAY=y` 后，`smart_home` 是可信的 OpenClaw
 Node gateway：它在 `0.0.0.0:18790` 监听 WebSocket，验证 Node 的共享 token，随后将
 Node 上报的命令动态注册到本机 cAGENT。
@@ -7,75 +14,56 @@ Node 上报的命令动态注册到本机 cAGENT。
 本实现只负责 Node 接入和工具生命周期；LVGL 的 Node 状态、远程工具开关和手机端展示将在
 后续阶段接入。工具仍遵循 cAGENT 的普通 registry，不引入 provider 懒发现。
 
-本文以三个 Goldfish 实例为例：一个 smart_home gateway、两个 `sensor_node`。两个 Node
-共发布三个远程工具，并由 LLM 完成“查询温度，再控制风扇”的跨设备调用。
+## 一、构建与部署
 
-```text
-living_sensor (temperature) ──┐
-                               ├─ 10.0.2.2:18790 ── adb forward ── smart_home
-living_fan (combined) ────────┘                                      gateway
-```
+### 1.1 重新生成配置并编译
 
-## 1. 前置条件和一次性接线
+board defconfig 已开启 `CONFIG_SMART_HOME_NODE_GATEWAY=y` 与
+`CONFIG_CAGENT_MAX_TOOLS=24`，但 `nuttx/.config` 是旧配置，必须重新生成：
 
-以下命令均从 openvela 工作区根目录执行。首次使用或软链接丢失时，建立 demo 和 board
-配置的映射：
-
-```sh
-ln -sfnT ../../openvela_smarthome/demos/smart_home packages/demos/smart_home
-ln -sfnT ../../openvela_smarthome/demos/sensor_node packages/demos/sensor_node
-
-ln -sfnT ../../../../../openvela_smarthome/board/goldfish-arm64/configs/smart_home \
-  vendor/openvela/boards/vela/configs/goldfish-smart_home
-ln -sfnT ../../../../../openvela_smarthome/board/goldfish-arm64/configs/sensor_node \
-  vendor/openvela/boards/vela/configs/goldfish-sensor_node
-```
-
-`goldfish-smart_home` 已启用 `SMART_HOME_NODE_GATEWAY`，其 Kconfig 会连带选择
-`CAGENT_ADDONS`、Node protocol 和 Node gateway。该配置也把 `CAGENT_MAX_TOOLS` 设为
-`24`，足以容纳 9 个本地工具、最多 8 个 Node 工具和后续 MCP 工具。
-
-若构建环境尚未初始化，按本项目通常方式进入环境，例如：
-
-```sh
+```bash
+cd /home/arongw/openvela
 source build/envsetup.sh
+./build.sh vendor/openvela/boards/vela/configs/goldfish-smart_home/ -j$(nproc)
 ```
 
-首次切换 board、切换 CMake/non-CMake 构建方式或遇到陈旧配置时，应使用一个新的输出目录或
-先按自己的环境完成清理；不要让 smart_home 与 sensor_node 共用同一个输出目录。
+确认新配置生效：
 
-## 2. 编译 smart_home gateway
-
-```sh
-./build.sh vendor/openvela/boards/vela/configs/goldfish-smart_home --cmake -j$(nproc)
+```bash
+grep -E 'SMART_HOME_NODE_GATEWAY|CAGENT_ADDONS_NODE_GATEWAY|CAGENT_MAX_TOOLS' nuttx/.config
+# 期望：CONFIG_SMART_HOME_NODE_GATEWAY=y / CONFIG_CAGENT_ADDONS_NODE_GATEWAY=y / CONFIG_CAGENT_MAX_TOOLS=24
 ```
 
-成功标志是输出末尾出现：
+### 1.2 部署凭据并启动
+
+`smart_home` 启动时强制读取 secrets 文件，**缺少它应用会直接退出**（见 2.1）。
+先部署再启动：
+
+```bash
+mkdir -p cmake_out/vela_goldfish-arm64-v8a-ap
+cp nuttx/.config cmake_out/vela_goldfish-arm64-v8a-ap/
+cp nuttx/vela_*.bin cmake_out/vela_goldfish-arm64-v8a-ap/
+ln -sf ../../nuttx/nuttx cmake_out/vela_goldfish-arm64-v8a-ap/nuttx
+./emulator.sh cmake_out/vela_goldfish-arm64-v8a-ap
+
+# 另一个终端：
+adb shell mkdir -p /data/smart_home
+adb push secrets.json /data/smart_home/secrets.json   # 按第二节准备
+adb push packages/demos/smart_home/res /data/          # 技能/资源（如未部署）
+```
+
+NSH 中验证网络后启动：
 
 ```text
-#### build completed successfully
+nsh> ifup eth0
+nsh> renew eth0
+nsh> smart_home "打开客厅灯"        # 带参 console 模式，先验证本地闭环
 ```
 
-本文后续假定产物目录为：
+## 二、运行时凭据
 
-```text
-cmake_out/vela_goldfish-smart_home/
-```
-
-如果实际构建脚本打印了不同目录，以实际目录替换本文命令中的路径。不要把 sensor_node 的
-产物复制到该目录，也不要覆盖其中的 `vela_data.bin`。
-
-## 3. 配置 gateway 的共享 token
-
-Node gateway 仅从 `/data/smart_home/secrets.json` 读取共享 token；不能把 token 写入
-defconfig、日志或仓库。准备一个仅供本次演示使用的临时文件：
-
-```sh
-mkdir -p /tmp/smart_home_node_demo
-${EDITOR:-vi} /tmp/smart_home_node_demo/secrets.json
-```
-
-内容如下，将 token 替换为随机的非空字符串；两个 Node 必须使用完全相同的值：
+在目标设备创建 `/data/smart_home/secrets.json`。共享 token 不能放入 defconfig、日志或
+仓库；Goldfish 演示可使用随机长字符串，真机应优先替换为安全存储后端。
 
 ```json
 {
@@ -86,68 +74,27 @@ ${EDITOR:-vi} /tmp/smart_home_node_demo/secrets.json
 }
 ```
 
-把文件写入 smart_home data 镜像。`mmd` 只在目录还不存在时执行一次：
+启动时 gateway 只读取 `version` 与 `node_gateway.shared_token`。读取后内存中的
+token 副本会被覆写清零，不会出现在日志中。
 
-```sh
-mmd -i cmake_out/vela_goldfish-smart_home/vela_data.bin ::smart_home
-mcopy -o -i cmake_out/vela_goldfish-smart_home/vela_data.bin \
-  /tmp/smart_home_node_demo/secrets.json ::smart_home/secrets.json
-```
+### 2.1 ⚠ 无有效凭据时整个应用拒绝启动
 
-若目录已存在，`mmd` 会报“File exists”；此时跳过该命令后继续执行 `mcopy` 即可。重新编译
-或重新生成 `vela_data.bin` 后，需再次写入该文件。
+文件不存在、格式不正确、版本不是 `1` 或 token 为空时，
+`smart_home_agent_app_init()` 返回失败，**整个 smart_home（包括本地灯光/空调控制）
+都不会启动**。这是避免无凭据监听的有意行为，但对演示环境是硬约束：
 
-启动时缺失文件、JSON 格式错误、`version` 不是 `1` 或 token 为空时，gateway **不会监听**
-局域网端口，也不会接受匿名 Node；但默认情况下 `smart_home` 仍会进入 LVGL/本地工具/AI
-对话界面，并记录 `Node gateway disabled` 状态。补齐配置后重启 `smart_home` 即可重试。
+- 部署新固件后第一件事就是 push secrets.json；
+- 启动即退出时先查 syslog 中的 `Node gateway secrets unavailable`；
+- 后续版本计划降级为"gateway 不可用、本地功能保留"（行为变更待确认，
+  见 `smart_home_agent.c` 中 `smart_home_node_gateway_start` 的失败路径）。
 
-若正在做 CI 或专门的 Node 联调，希望把这类配置错误视为应用启动失败，可在 menuconfig
-启用 `CONFIG_SMART_HOME_NODE_GATEWAY_REQUIRED=y`。该开关默认关闭，避免可选远程能力影响
-本地智能家居的基本可用性。
+## 三、两节点演示
 
-## 4. 编译 sensor_node
-
-同一个 `sensor_node` 固件可通过不同 JSON 配置模拟多个角色，不含 cAGENT、LLM 或 LVGL：
-
-```sh
-./build.sh vendor/openvela/boards/vela/configs/goldfish-sensor_node --cmake -j$(nproc)
-```
-
-成功后使用独立产物目录：
-
-```text
-cmake_out/vela_goldfish-sensor_node/
-```
-
-可选的 host 单元测试覆盖配置解析、profile、参数校验和故障传播；它不替代固件联通测试：
-
-```sh
-cmake -S demos/sensor_node/tests -B /tmp/sensor_node_tests
-cmake --build /tmp/sensor_node_tests -j$(nproc)
-ctest --test-dir /tmp/sensor_node_tests --output-on-failure
-```
-
-## 5. 为两个 Node 制作独立 data 镜像
-
-当前 profile 的工具数量如下：
-
-| Node | profile | 发布工具 | 数量 |
-|---|---|---|---:|
-| `living_sensor` | `temperature` | `get_temperature` | 1 |
-| `living_fan` | `combined` | `get_temperature`、`set_fan` | 2 |
-
-因此两个 Node 上线后，agent registry 恰好出现三个 Node 工具。`living_fan` 的
-`combined` profile 仅用于当前演示凑齐“两个 Node、三个工具”的最小闭环；跨设备指令仍应先
-调用 `living_sensor` 的温度工具，再调用 `living_fan` 的风扇工具。
-
-创建两份配置，其中 `auth_token` 必须与第 3 节完全一致。`10.0.2.2` 是每个 Goldfish guest
-看到的宿主机地址；第 7 节会将该端口转发到 smart_home guest。
-
-```sh
-${EDITOR:-vi} /tmp/smart_home_node_demo/living_sensor.json
-```
+复用同一份 `sensor_node` 固件，准备两份运行时配置，二者的 `endpoint` 与
+`auth_token` 必须指向同一个 smart_home gateway。
 
 ```json
+// living_sensor.json
 {
   "version": 1,
   "endpoint": "ws://10.0.2.2:18790/",
@@ -159,129 +106,152 @@ ${EDITOR:-vi} /tmp/smart_home_node_demo/living_sensor.json
 }
 ```
 
-```sh
-${EDITOR:-vi} /tmp/smart_home_node_demo/living_fan.json
-```
-
 ```json
+// living_fan.json
 {
   "version": 1,
   "endpoint": "ws://10.0.2.2:18790/",
   "auth_token": "replace-with-a-random-demo-token",
   "node_id": "living_fan",
   "display_name": "Living Room Fan",
-  "profile": "combined",
-  "temperature_c": 26.0
+  "profile": "fan"
 }
 ```
 
-不要直接反复修改同一个 `vela_data.bin` 后启动两个模拟器；那会使两个实例读取相同的
-`/data/sensor_node.json`。复制完整产物目录，再分别注入配置：
+### 3.1 QEMU 端口转发（待验证，首次联调前先单独打通）
 
-```sh
-cp -a cmake_out/vela_goldfish-sensor_node /tmp/vela_sensor_living
-cp -a cmake_out/vela_goldfish-sensor_node /tmp/vela_sensor_fan
+gateway 位于 Goldfish guest 内，sensor_node guest 经 `10.0.2.2:18790` 访问宿主机，
+宿主机必须再把该端口送入 smart_home guest。两条候选路径：
 
-mcopy -o -i /tmp/vela_sensor_living/vela_data.bin \
-  /tmp/smart_home_node_demo/living_sensor.json ::sensor_node.json
-mcopy -o -i /tmp/vela_sensor_fan/vela_data.bin \
-  /tmp/smart_home_node_demo/living_fan.json ::sensor_node.json
-```
+1. **adb forward（优先尝试）**：defconfig 已含 `CONFIG_ADBD_QEMU_SERVER=y`，
+   smart_home guest 启动后在宿主机执行：
 
-## 6. 启动 smart_home 并建立端口转发
-
-先启动 gateway 模拟器：
-
-```sh
-./emulator.sh cmake_out/vela_goldfish-smart_home/
-```
-
-在其 NSH 中执行 `smart_home`。成功时 syslog 中应包含：
-
-```text
-smart_home: Node gateway listening on 0.0.0.0:18790
-```
-
-gateway 在 Goldfish guest 内，Node guest 不能直接访问它。因此在宿主机另开终端，先找出
-smart_home emulator 的 ADB serial：
-
-```sh
-adb devices
-adb -s <smart-home-serial> forward tcp:18790 tcp:18790
-```
-
-这会把宿主机的 TCP `18790` 转发至 smart_home guest 的 TCP `18790`。两个 sensor_node
-均连接各自 guest 内看到的 `10.0.2.2:18790`，链路因此为：
-
-```text
-sensor_node guest → 10.0.2.2:18790 → adb forward → smart_home guest:18790
-```
-
-如果 ADB serial 只有一个，也仍建议使用 `adb -s`，避免后续启动两个 Node 后命令目标变得
-不明确。端口已被其他本机服务占用时，先释放该端口或改用另一个端口，并同步修改
-smart_home Kconfig、重新构建和两份 Node JSON。
-
-## 7. 启动两个 sensor_node
-
-在两个独立宿主机终端分别启动两个已复制的产物目录：
-
-```sh
-./emulator.sh /tmp/vela_sensor_living/
-./emulator.sh /tmp/vela_sensor_fan/
-```
-
-各自进入 NSH 后运行：
-
-```text
-goldfish-sensor-node> sensor_node
-```
-
-正常启动会打印本节点的 `node_id`、endpoint、命令数量和配置路径。连接成功后保持该进程运行；
-停止 smart_home、停止该进程或断开网络可验证断线与重连。不要在 Node 的命令回调中自停进程，
-否则会制造 worker 自等待。
-
-## 8. 验收步骤
-
-按顺序检查：
-
-1. smart_home 首先打印 `Node gateway listening`；若出现 `Node gateway disabled`，本地 UI
-   仍可使用，但应先检查 `secrets.json` 是否已写入正确 data 镜像后重启应用。
-2. 两个 sensor_node 都打印启动信息，且没有 token/endpoint 配置错误。
-3. smart_home syslog 依次出现三条注册日志：
-
-   ```text
-   smart_home: Node tool registered: node_living_sensor_get_temperature
-   smart_home: Node tool registered: node_living_fan_get_temperature
-   smart_home: Node tool registered: node_living_fan_set_fan
+   ```bash
+   adb -s emulator-5554 forward tcp:18790 tcp:18790
    ```
 
-4. 在 smart_home 输入要求模型“先查询客厅传感器温度；若高于 28°C，则打开客厅风扇”。
-   cAGENT event timeline 应先记录 `node_living_sensor_get_temperature`，随后记录
-   `node_living_fan_set_fan`；后者返回设备确认结果。
-5. 关闭一个 Node。smart_home 应记录相应工具的 `unregistered` 日志；其他 Node 工具保持可用。
-6. 重新启动同 ID Node。其工具再次注册，旧连接的迟到断开不会删除新工具。
+   多实例时 `-s` 必须指向 smart_home 所在的 emulator（console 端口从 5554 起按
+   偶数递增，可用 `adb devices` 确认）。
 
-第 4 步依赖已可访问的模型后端和有效 API key；第 1 至第 3 步不依赖 LLM，可单独证明协议、
-认证、catalog 和动态注册均正常。
+2. **QEMU netdev hostfwd（备选）**：`emulator.sh` 会把额外参数透传给模拟器，
+   可尝试追加 `-qemu -netdev user,id=n1,hostfwd=tcp::18790-:18790` 形式；
+   与 goldfish 默认网络配置的兼容性未验证。
 
-## 9. 常见问题
+真机部署则不需要转发，直接把 endpoint 改为 smart_home 的局域网 IP。
 
-| 现象 | 首先检查 |
+### 3.2 双 QEMU 实例注意事项（待验证）
+
+- 每个实例使用独立的 `cmake_out` 目录（实例锁 `multiinstance.lock` 按目录隔离）；
+- sensor_node 固件用 `board/goldfish-arm64/configs/sensor_node/` 配置单独编译；
+- 两个 sensor_node 实例可共用一份固件、分别 push 不同的运行时 JSON，
+  以 `sensor_node /data/living_sensor.json` 形式指定配置路径；
+- 演示顺序：先起 smart_home（gateway 监听）→ adb forward → 再起 sensor_node。
+
+## 四、验收清单
+
+两节点上线后，按以下顺序确认（当前验证手段只有 console 与 syslog，见 7.1）：
+
+| # | 检查项 | 预期 |
+|---|--------|------|
+| 1 | smart_home 启动 | syslog 出现 `Node gateway listening on 0.0.0.0:18790` |
+| 2 | sensor_node 上线 | smart_home syslog 出现 `Node tool registered: node_living_sensor_get_temperature` |
+| 3 | 第二个节点上线 | syslog 出现 `Node tool registered: node_living_fan_set_fan` |
+| 4 | 查询类调用 | `smart_home "客厅现在温度多少"` 触发 `node_living_sensor_get_temperature` |
+| 5 | 控制类调用 | `smart_home "打开客厅风扇"` 触发 `node_living_fan_set_fan` |
+| 6 | 节点掉线 | 停止一个 sensor_node，对应工具排队注销（时机见 6.1） |
+
+## 五、工具注册结果
+
+两节点演示配置上线后，cAGENT registry 应新增以下两个 Node 工具，`group_id=10`：
+
+| Node | 工具 |
 |---|---|
-| gateway 显示 `disabled` | `/data/smart_home/secrets.json` 是否存在、version 是否为 1、token 是否非空；本地 UI 不受影响 |
-| smart_home 因 gateway 启动失败退出 | 检查是否显式启用了 `SMART_HOME_NODE_GATEWAY_REQUIRED`；默认应安全降级 |
-| Node 不上线且 endpoint 为 `10.0.2.2` | `adb -s <smart-home-serial> forward tcp:18790 tcp:18790` 是否仍在；宿主机端口是否被占用 |
-| gateway 日志只有一个工具或没有工具 | 两个模拟器是否使用了不同 data 镜像；`node_id` 是否唯一；profile 是否与第 5 节一致 |
-| LLM 没有调用远程工具 | 先确认三条 `registered` 日志；再检查模型是否支持 tool calling、prompt 是否明确要求先查询后控制 |
-| Node 调用超时 | 保持 Node 进程运行，检查网络和故障注入 `fault.mode`；gateway 默认调用 deadline 为 10 秒 |
-| 重新构建后配置消失 | 新的 `vela_data.bin` 覆盖了旧镜像，重新执行第 3、5 节的 `mcopy` |
+| `living_sensor` | `node_living_sensor_get_temperature` |
+| `living_fan` | `node_living_fan_set_fan` |
 
-## 10. 生命周期与并发
+若接入第三个只读环境 Node，按同一模式生成第三个工具；工具名由
+`node_<node_id>_<command>` 稳定生成。Goldfish smart_home defconfig 将
+`CAGENT_MAX_TOOLS` 设为 `24`，预算为 9 个本地工具 + 最多 8 个 Node 工具 +
+最多 4 个 MCP 工具。
 
-WebSocket reader 线程只处理协议、更新远程 catalog，并通过信号量唤醒 smart_home 的 catalog
-worker。后者与 `agent_run()` 共用一把 application mutex，顺序执行
-`agent_register_tool()` / `agent_unregister_tool()`；因此 Node 可以在没有用户对话时立即完成
-注册，同时不会与模型读取工具表并发冲突。
+## 六、生命周期与并发
 
-Node 断线或同 ID 重连时，gateway 按 `connection_gen` 标记旧工具离线并排队注销。停机顺序为：
-停止 gateway、排空注销 mutation、销毁 gateway/transport/catalog、最后销毁 cAGENT。
+WebSocket reader 线程只处理协议、更新远程 catalog，并通过信号量唤醒 smart_home 的
+catalog worker。后者与 `agent_run()` 共用一把 application mutex，顺序执行
+`agent_register_tool()` / `agent_unregister_tool()`；因此 Node 可以在没有用户对话时
+立即完成注册，同时不会与模型读取工具表并发冲突。
+
+Node 断线或同 ID 重连时，gateway 按 `connection_gen` 标记旧工具离线并排队注销。
+停机顺序为：停止 gateway、排空注销 mutation、销毁 gateway/transport/catalog、
+最后销毁 cAGENT。
+
+### 6.1 对话进行中的节点变更会延迟生效
+
+`agent_run()` 在一次 AI 对话期间全程持有 application mutex（一次 run 可能数十秒）。
+因此**对话进行中节点上线/掉线，注册表变更会排队到本轮对话结束才生效**。设计演示
+脚本时注意：不要在对话输出进行中拔节点并立刻追问——工具列表的更新会延迟出现，
+这是预期行为而非故障。
+
+## 七、当前边界与未实现项
+
+### 7.1 验证手段仅 console
+
+- Tool Access 列表是静态 9 项（`SMART_HOME_TOOL_ACCESS_MAX 9`），LVGL Settings
+  页看不到、也控制不了动态注册的 `node_*` 工具；
+- LVGL 无 Node 在线状态展示；
+- 联调验证请使用带参 console 模式（`smart_home "…"`）和 syslog。
+
+### 7.2 准入控制：token 即准入（与 rev2 的已知偏差）
+
+rev2/HANDOVER 曾规划"allowlist/priority 来自 `/data/cagent_addons.json`，超配额按
+priority 降序选取"。**该机制尚未实现**：当前任何持有有效 shared_token 的 Node 均可
+注册，达到 `CAGENT_ADDONS_MAX_NODES` 后新连接被拒绝；`CAGENT_ADDONS_MAX_NODE_TOOLS`
+限制单个 Node 注册进 LLM 的工具数。竞赛 MVP 规模（2-3 个节点）下 token 准入足够；
+若后续补实现，需同步更新本文与 rev2。
+
+### 7.3 明文 WebSocket
+
+Node 链路使用 `ws://` 明文：shared_token 验证了 Node 身份，但流量不加密。
+这是竞赛 LAN 演示的 demo-only 选择，不得沿用到手机 App 或公网部署。
+
+### 7.4 容量与超时（默认值，Kconfig 可调）
+
+| 项 | 值 | 含义 |
+|---|---|---|
+| `CAGENT_ADDONS_MAX_NODES` | 4（上限 8） | 同时在线 Node 数，第 5 个连接被拒绝 |
+| `CAGENT_ADDONS_MAX_NODE_COMMANDS` | 8 | 单个 Node 上报命令数上限 |
+| `CAGENT_ADDONS_MAX_NODE_TOOLS` | 8 | Node 工具注册进 LLM 的上限 |
+| `CAGENT_ADDONS_MAX_PENDING` | 4 | gateway 并发 invoke 上限 |
+| `CAGENT_ADDONS_INVOKE_TIMEOUT_MS` | 10000 | invoke 单调时钟 deadline（真正中断等待） |
+| `CAGENT_ADDONS_RECV_BUF_SIZE` | 4096 | 单帧接收缓冲 |
+| `CAGENT_ADDONS_MAX_RESULT_SIZE` | 4096 | 单次 invoke 结果上限 |
+| transport / gateway / worker 栈 | 8192 | 各内部线程栈 |
+
+## 八、故障排查
+
+| 现象 | 排查 |
+|---|---|
+| smart_home 启动即退出 | 第一嫌疑是 secrets.json：路径、version=1、token 非空；查 syslog `Node gateway secrets unavailable` |
+| sensor_node 反复重连、停在认证阶段 | token 不一致；比对两侧文件（不要从日志找 token，它不会被打印） |
+| Node 显示已连接但工具没出现 | 查 smart_home syslog 是否有 `Node tool registered`；无则查 catalog worker 是否存活、单 Node 命令数是否超 `MAX_NODE_COMMANDS` |
+| 对话中拔节点后工具仍在 | 预期行为，等本轮 run 结束（见 6.1）；run 结束后仍存在再查 unregister mutation |
+| 第 5 个 Node 连不上 | 达到 `MAX_NODES=4`，拒绝是设计行为 |
+| invoke 返回超时错误 | 节点端命令执行超过 10 s deadline；可用 sensor_node 的 `fault.mode=delay` 复现验证 |
+
+## 九、回归测试
+
+修改 `packages/cagent_addons` 或 gateway 装配代码后，板级联调前先跑 host 测试：
+
+```bash
+ctest --test-dir packages/cagent_addons/build/ws-next --output-on-failure   # 6 个用例
+ctest --test-dir demos/sensor_node/tests/build --output-on-failure          # 2 个用例
+```
+
+build 目录不存在时按 `packages/cagent_addons/CMakeLists.txt` 与
+`demos/sensor_node/README.md` 的说明重新配置（`-DCADDONS_BUILD_TESTS=ON`）。
+
+## 十、真机部署（P4，未实施）
+
+ESP32-S3 BOX-3 上 gateway 监听逻辑不变：secrets.json 放 LittleFS 同路径，
+sensor_node 的 endpoint 改为 BOX-3 的局域网 IP。Wi-Fi 凭据仍由 `/data/wapi.conf`
+独立管理。真机联调属于 P4 阶段，本文步骤以 Goldfish 为准。
