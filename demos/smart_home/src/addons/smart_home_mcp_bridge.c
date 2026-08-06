@@ -594,6 +594,9 @@ static void smh_conn_close(smh_conn_t *conn)
         ov_tls_ctx_free(conn->tls);
         free(conn->tls);
         conn->tls = NULL;
+        /* ov_tls_ctx_free() calls mbedtls_net_free(), which owns and closes
+         * the TLS socket. Do not close the stale descriptor a second time. */
+        conn->fd = -1;
     }
     if (conn->fd >= 0) {
         close(conn->fd);
