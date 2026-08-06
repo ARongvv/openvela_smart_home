@@ -3,7 +3,7 @@
 #include <stddef.h>
 
 #include <agent.h>
-#include <cJSON.h>
+#include "../config/cjson_compat.h"
 
 #define SMART_HOME_MAX_DEVICES 8
 #define SMART_HOME_ROOM_NAME_SIZE 16

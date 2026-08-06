@@ -20,7 +20,7 @@
 
 #include <stddef.h>
 
-#include <cJSON.h>
+#include "cjson_compat.h"
 
 #ifdef __cplusplus
 extern "C" {
