@@ -1,10 +1,10 @@
 # smart_home Node gateway 联调
 
-> 状态：2026-08-05，代码已合入（commit `3e94246`），**尚未完成板级验证**。
-> 固件未用新 defconfig 重新编译，两节点演示未在 QEMU 上跑通过。
-> 本文中所有标注"待验证"的步骤以首次联调结果为准。
+> 状态：2026-08-06，代码已合入（commit `3e94246`），固件已用新 defconfig
+> 成功编译（goldfish-smart_home 与 goldfish-sensor_node），**两节点 QEMU 演示
+> 尚未跑通**。本文中标注"待验证"的步骤以首次联调结果为准。
 >
-> 设计与容量的事实来源：`docs/cagent-addons-design-rev2.md`；
+> 设计与容量的事实来源：`docs/design/cagent-addons-design-rev2.md`；
 > 库层契约：`packages/cagent_addons/include/cagent_addons/*.h`。
 
 启用 `CONFIG_SMART_HOME_NODE_GATEWAY=y` 后，`smart_home` 是可信的 OpenClaw
@@ -19,7 +19,8 @@ Node 上报的命令动态注册到本机 cAGENT。
 ### 1.1 重新生成配置并编译
 
 board defconfig 已开启 `CONFIG_SMART_HOME_NODE_GATEWAY=y` 与
-`CONFIG_CAGENT_MAX_TOOLS=24`，但 `nuttx/.config` 是旧配置，必须重新生成：
+`CONFIG_CAGENT_MAX_TOOLS=24`。首次构建（或改过 defconfig 后）需重新生成
+`nuttx/.config`：
 
 ```bash
 cd /home/arongw/openvela
@@ -32,6 +33,32 @@ source build/envsetup.sh
 ```bash
 grep -E 'SMART_HOME_NODE_GATEWAY|CAGENT_ADDONS_NODE_GATEWAY|CAGENT_MAX_TOOLS' nuttx/.config
 # 期望：CONFIG_SMART_HOME_NODE_GATEWAY=y / CONFIG_CAGENT_ADDONS_NODE_GATEWAY=y / CONFIG_CAGENT_MAX_TOOLS=24
+```
+
+> 注：`CONFIG_NETUTILS_CJSON` 会被其他选项自动拉起，`savedefconfig` 后可能从
+> defconfig 消失，但 `.config` 中仍为 `y`——这是正常现象，无需手动加回。
+
+### 1.1a sensor_node（node 侧）软链接与编译
+
+`sensor_node` 复用同一 goldfish board，只需在 vendor 下建真实目录并软链
+**defconfig 文件**（不是目录——链接整个目录会导致 `File Make.defs could not be found`）：
+
+```bash
+cd /home/arongw/openvela
+
+# 链接 app（已做）
+ln -sfnT ../../openvela_smarthome/demos/sensor_node packages/demos/sensor_node
+
+# 链接 board defconfig 文件（关键：链文件，不链目录）
+mkdir -p vendor/openvela/boards/vela/configs/goldfish-sensor_node
+ln -sfn "$(pwd)/openvela_smarthome/board/goldfish-arm64/configs/sensor_node/defconfig" \
+  vendor/openvela/boards/vela/configs/goldfish-sensor_node/defconfig
+
+# 验证（应看到 defconfig 是软链、目录是真实目录）
+ls -la vendor/openvela/boards/vela/configs/goldfish-sensor_node/
+
+# 编译
+./build.sh vendor/openvela/boards/vela/configs/goldfish-sensor_node -j$(nproc)
 ```
 
 ### 1.2 部署凭据并启动
@@ -64,6 +91,9 @@ nsh> smart_home "打开客厅灯"        # 带参 console 模式，先验证本�
 
 在目标设备创建 `/data/smart_home/secrets.json`。共享 token 不能放入 defconfig、日志或
 仓库；Goldfish 演示可使用随机长字符串，真机应优先替换为安全存储后端。
+`secrets.json` 结构由 `demos/smart_home/config/secrets.example.json` 定义，
+**普通 `smart_home_config_store` 不加载/回退/写回 secrets**（config/README 约定），
+由 node gateway 专用 loader 消费：
 
 ```json
 {
@@ -245,6 +275,10 @@ Node 链路使用 `ws://` 明文：shared_token 验证了 Node 身份，但流�
 ```bash
 ctest --test-dir packages/cagent_addons/build/ws-next --output-on-failure   # 6 个用例
 ctest --test-dir demos/sensor_node/tests/build --output-on-failure          # 2 个用例
+
+# smart_home config_store（backends/settings/state 持久化）host 测试
+cmake -S demos/smart_home/tests -B build/tests && cmake --build build/tests
+ctest --test-dir build/tests --output-on-failure                            # 13 个用例
 ```
 
 build 目录不存在时按 `packages/cagent_addons/CMakeLists.txt` 与
