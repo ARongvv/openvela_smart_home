@@ -141,6 +141,15 @@ config SMART_HOME_MCP_BRIDGE_DISCOVERY_STACKSIZE
       response parsing does not fit the default pthread stack. Use 65536
       while diagnosing TLS stack usage on memory-rich targets.
 
+config SMART_HOME_MCP_BRIDGE_REQUEST_TIMEOUT_MS
+    int "MCP discovery request deadline in ms"
+    default 30000
+    range 1000 120000
+    help
+      Total deadline for the direct MCP initialize, initialized notification,
+      and tools/list exchange. This is one shared deadline for a discovery
+      operation, rather than a per-request timeout.
+
 endif
 
 config SMART_HOME_DEMO_DATA_ROOT

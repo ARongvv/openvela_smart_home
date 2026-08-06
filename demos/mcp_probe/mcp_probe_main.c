@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
+#include <stdint.h>
 
 #ifndef CONFIG_SMART_HOME_MCP_PROBE_TIMEOUT_MS
 #define CONFIG_SMART_HOME_MCP_PROBE_TIMEOUT_MS 30000
@@ -30,6 +31,7 @@ int main(int argc, char *argv[])
     pthread_mutex_t agent_mutex;
     agent_t *agent = NULL;
     smart_home_mcp_state_t state = SMART_HOME_MCP_STATE_FAILED;
+    uint32_t wait_timeout_ms = CONFIG_SMART_HOME_MCP_PROBE_TIMEOUT_MS;
     int last_error = AGENT_OK;
     int rc;
 
@@ -66,10 +68,14 @@ int main(int argc, char *argv[])
     rc = smart_home_mcp_bridge_request_discover(bridge);
     probe_diag("discover request returned rc=%d", rc);
     if (rc == AGENT_OK) {
+        /* Leave a small margin for the worker to publish its final state. */
+        if (wait_timeout_ms <= UINT32_MAX - 5000u) {
+            wait_timeout_ms += 5000u;
+        }
         probe_diag("waiting for discovery completion timeout_ms=%u",
-                   CONFIG_SMART_HOME_MCP_PROBE_TIMEOUT_MS);
+                   wait_timeout_ms);
         rc = smart_home_mcp_bridge_wait_ready(
-            bridge, CONFIG_SMART_HOME_MCP_PROBE_TIMEOUT_MS);
+            bridge, wait_timeout_ms);
         probe_diag("wait_ready returned rc=%d", rc);
     }
     (void)smart_home_mcp_bridge_get_state(bridge, &state, &last_error);

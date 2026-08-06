@@ -70,6 +70,18 @@
 #endif
 #endif
 
+/* One discovery operation shares this deadline across initialize,
+ * notifications/initialized, and tools/list. The standalone probe overrides
+ * it with its probe timeout setting. */
+#ifndef CONFIG_SMART_HOME_MCP_BRIDGE_REQUEST_TIMEOUT_MS
+#ifdef CONFIG_SMART_HOME_MCP_PROBE_TIMEOUT_MS
+#define CONFIG_SMART_HOME_MCP_BRIDGE_REQUEST_TIMEOUT_MS \
+    CONFIG_SMART_HOME_MCP_PROBE_TIMEOUT_MS
+#else
+#define CONFIG_SMART_HOME_MCP_BRIDGE_REQUEST_TIMEOUT_MS 30000u
+#endif
+#endif
+
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
 #endif
@@ -1330,7 +1342,7 @@ int smart_home_mcp_bridge_start(smart_home_mcp_bridge_t **bridge_out,
     config.http_context = bridge;
     config.catalog_changed_fn = catalog_changed;
     config.catalog_changed_user_data = bridge;
-    config.request_timeout_ms = 10000u;
+    config.request_timeout_ms = CONFIG_SMART_HOME_MCP_BRIDGE_REQUEST_TIMEOUT_MS;
     bridge->bridge = caddons_mcp_bridge_create(&config);
     if (!bridge->bridge) {
         rc = CADDONS_ERR_INVALID;
