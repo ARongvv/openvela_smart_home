@@ -74,14 +74,14 @@ typedef enum {
 | --------: | ----- | ------------------------ | ---------------------- |
 |       `0` | LOCAL | smart\_home              | 本地业务工具；也是 cAGENT 默认组   |
 |      `10` | NODE  | cagent\_addons Node glue | 来自 OpenClaw Node 的远程工具 |
-|      `20` | MCP   | cagent\_addons MCP glue  | 来自主机 sidecar 的 MCP 工具  |
+|      `20` | MCP   | cagent\_addons MCP glue  | 来自标准 MCP Server 的远程工具 |
 
 来源编码继续采用 addons 已冻结的 `0/10/20`，不因新增独立 `category_id` 改成另一套值。
 group 和 category 位于不同字段，即使数值相同也没有程序语义冲突；日志必须带字段名输出，
 避免只打印裸数字。保留 `0/10/20` 还能维持现有 catalog、测试和文档兼容。
 
 `group_id` 在 smart\_home 中表示生命周期/能力来源，不表示 transport：Node 从 WS 改为 MQTT
-后仍然是 NODE=10；MCP sidecar 从 plain HTTP 升级为 TLS 后仍然是 MCP=20。
+后仍然是 NODE=10；MCP 由直连升级为 sidecar 适配后仍然是 MCP=20。
 
 ### 3.3 category\_id 展示分类
 

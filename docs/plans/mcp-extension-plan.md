@@ -1,315 +1,205 @@
-# cAGENT MCP 协议扩展方案
+# cAGENT MCP 协议扩展方案：设备直连标准 MCP MVP
 
-> 状态：2026-08-05，与 `cagent-addons-design-rev2.md` 对齐。
-> P1-P3 只实现“外部 MCP 工具 → sidecar → cAGENT”的工具导入方向；
-> MCP exporter/server 是未来能力，不修改 cAGENT core，也不阻塞任务 C。
+> 状态：2026-08-06，与 `docs/design/cagent-addons-design-rev2.md` 对齐。
+>
+> 任务 C 的 MVP 采用“**设备直连标准 MCP Server**”。`cagent_addons` 实现一个受限、
+> 版本固定的 MCP Client Profile；不使用 sidecar 私有 RPC，也不修改 cAGENT core。
+> sidecar 保留为后续适配 stdio、OAuth、SSE 或复杂 server 的可选部署方式。
 
-## 1. 目标与架构决策
+## 1. 目标与边界
 
-本方案定义 MCP（Model Context Protocol）与 `cagent_addons`/smart\_home 的扩展边界。
-当前目标是让 cAGENT 调用外部 MCP 能力；未来如有明确需求，再由 host gateway 向外部
-AI Host 暴露受控的家庭工具。
-
-**架构决策：完整 MCP 协议优先部署在家庭网关或 sidecar；cAGENT 端只接入稳定、受限的桥接接口。**
-
-理由：MCP 包含 JSON-RPC 生命周期、能力协商、工具发现、HTTP transport、认证与协议演进。将这些长期变化的能力全部放入 ESP32/NuttX 固件会增大 Flash/RAM、攻击面和维护成本。cAGENT 的核心定位仍然是受限 ReAct loop、工具、Skill、session 和 runtime 抽象。
+目标是让 smart_home 上的 cAGENT 发现并调用受控 MCP Server 的 Tool，同时保持 MCU 可预测的
+内存、时延和安全边界。
 
 ```text
- +------------------+    fixed HTTP RPC v1    +------------------------+
- | cAGENT/smart_home| ----------------------> | MCP Gateway / Sidecar  |
- | mcp_bridge       |  GET tools / POST call  | standard MCP client    |
- +--------+---------+                         +-----------+------------+
-          |                                               |
-          | local/Node tools                              | Streamable HTTP/stdio
-          v                                               v
-   device_service                                external MCP servers
+smart_home / cAGENT                         标准 MCP Server
+-------------------                        --------------------------
+agent_tool_t mcp_*  ← remote catalog ←  MCP Streamable HTTP `/mcp`
+                                        initialize / tools/list / tools/call
 ```
 
-MCP 是 Agent 的上下文与工具交换协议，不是设备实时总线。设备控制继续使用 `device_service`、Matter、MQTT 或本地 RPC；MCP Gateway 只将这些能力包装为可发现、可调用、受授权的工具和资源。
+本期支持：
 
-## 2. 范围
+1. 一个配置固定的远程 MCP Streamable HTTP endpoint；QEMU 默认可指向主机
+   `http://10.0.2.2:<port>/mcp`。
+2. 标准 JSON-RPC 生命周期：`initialize`、`notifications/initialized`、`tools/list`、
+   `tools/call`。
+3. allowlist 中最多 4 个工具的全量动态注册，名称为 `mcp_<server>_<tool>`。
+4. 设备侧 policy、风险 flags、超时、结果大小和审计仍然生效。
+5. 保存设备端 JSON-RPC 请求/响应摘要，作为任务 C 的可复现证据。
 
-### 2.1 支持的目标
+本期不支持：
 
-1. cAGENT 通过 sidecar 调用 allowlist 后的外部 MCP 工具。
-2. 将每个外部工具全量动态注册为 `mcp_<server>_<tool>`，最多 4 个。
-3. 对每个 MCP server、tool 和调用建立明确的权限、超时、大小限制和审计。
-4. 保存标准 MCP `initialize/tools/list/tools/call` trace，作为比赛任务 C 的证据。
+1. stdio transport；它要求设备启动和监管 MCP 子进程。
+2. SSE 流式响应、长连接 GET notification stream、旧 HTTP+SSE transport 自动回退。
+3. Resources、Prompts、Sampling、Elicitation、Tasks、server→client request。
+4. OAuth 授权码流程、token refresh、多 server 聚合和任意 endpoint 自动发现。
+5. MCP exporter/server；即把 smart_home 工具暴露给外部 MCP Host 的反向方向。
 
-### 2.2 不在第一阶段实现
+这不是私有“简化协议”：设备消息仍符合标准 MCP JSON-RPC 与 Streamable HTTP。简化之处是
+明确限制 client capabilities 和可接受 server 行为；不满足本 Profile 的 server 返回明确的
+`unsupported`/`limit` 错误，而不是退化为非标准 `/v1/*` API。
 
-1. 在 MCU 上启动任意外部子进程，因此不支持 MCU 端 stdio MCP client。
-2. 将任意远程 MCP tool 无筛选地注册给 LLM。
-3. MCP server 直接暴露到公网。
-4. 由 MCP server 反向要求 cAGENT 进行模型采样、用户输入或文件系统访问。
-5. 将 MCP 协议对象作为 cAGENT 核心 public API 的必选依赖。
-6. 在 P1-P3 实现 MCP exporter/server、Resource 或 Prompt 对外暴露。
+## 2. 为什么不影响 cAGENT core
 
-## 3. MCP 与 cAGENT 的对象映射
+MCP 是 addon 的远程 backend，而不是 cAGENT 的新内核抽象：
 
-| MCP primitive           | cAGENT / smart\_home 映射                 | 处理原则                       |
-| ----------------------- | --------------------------------------- | -------------------------- |
-| Tool                    | `agent_tool_t`                          | 仅允许显式批准的工具；参数 schema 在网关校验 |
-| Resource                | context provider 或按需 `read_resource` 工具 | 默认摘要化，避免压垮 context buffer  |
-| Prompt                  | smart\_home Skill 或受控 prompt 模板         | 视为不可信外部文本，不能授予执行权限         |
-| Progress / notification | cAGENT event callback                   | 入队到 UI/应用 worker，回调不可阻塞    |
-| MCP auth                | Gateway 的身份和 token 管理                   | MCU 不保存第三方长效 token         |
+```text
+LLM tool_call
+  -> cAGENT tool registry / policy / guard
+  -> remote_tool callback
+  -> caddons_mcp_bridge
+  -> 标准 MCP tools/call
+```
 
-MCP Tool 结果要转换为 cAGENT 约定的 UTF-8 JSON：
+- `packages/cAGENT/` 不增加 MCP header、JSON-RPC 状态机或网络 API。
+- `caddons_mcp_bridge` 只使用现有 `agent_register_tool()` 和 remote catalog mutation。
+- 每个导入工具仍为普通 `agent_tool_t`：来源 `group_id` 为 MCP 组，`flags` 表示只读、
+  影响状态或需要确认；`category_id` 仅由 smart_home 映射用于展示。
+- 注册/注销与 `agent_run()` 仍由 smart_home 的单一应用 worker 串行，不把并发问题推给 core。
+
+因此，后续从直连改为 sidecar 或增加第二种 transport 时，只替换 addon backend，不改变
+Agent、Skill、模型 provider、policy 或本地工具。
+
+## 3. MCP Client Profile v1
+
+### 3.1 版本与 transport
+
+MVP 将 `2025-03-26` 写入 Kconfig/配置和 golden fixture；不能以“最新”作为兼容承诺。
+后续版本必须新增兼容矩阵和 fixture，不能静默替换。client 使用一个显式 endpoint，例如：
+
+```text
+http://10.0.2.2:18800/mcp       # 仅 QEMU/受控 LAN 开发
+https://mcp.example.invalid/mcp # 真机与第三方服务
+```
+
+所有 POST 使用 UTF-8 JSON-RPC、`Content-Type: application/json`，并按协商结果发送
+`MCP-Protocol-Version`。如果 initialize 响应返回 `Mcp-Session-Id`，client 保存该值并在后续
+请求携带；若该 session 收到 HTTP 404，则清空状态并重新 initialize。停止时可 best-effort
+发送 DELETE 结束 session，但失败不阻塞退出。
+
+设备仅接受有界的同步 JSON body。HTTP header/body 超限、`text/event-stream`、chunked 无限流、
+未知 JSON-RPC batch 或 server 发起 request 都被拒绝并记录摘要。
+
+### 3.2 生命周期
+
+```text
+1. POST /mcp  initialize
+2. 保存 protocolVersion、serverInfo、capabilities、可选 session id
+3. POST /mcp  notifications/initialized
+4. POST /mcp  tools/list
+5. allowlist + schema 校验 + remote catalog mutation
+6. Agent 调用 mcp_* -> POST /mcp tools/call
+```
+
+`tools/list` 的 name、description、`inputSchema` 与 annotations 全部是不可信网络输入。
+description/schema 的上限使用 `CAGENT_ADDONS_MAX_DESCRIPTION_SIZE` 和
+`CAGENT_ADDONS_MAX_SCHEMA_SIZE`；总工具数受 `CAGENT_ADDONS_MAX_MCP_TOOLS` 限制。若 server
+返回分页 cursor，首期只有在能于固定页数/总工具预算内完成时才继续请求，否则返回 `limit`。
+
+内部 identity 使用 `<server-id>:<tool-name>`；public name 由设备在清洗、长度和 registry
+唯一性校验后生成 `mcp_<server>_<tool>`。LLM 永远不能提供 endpoint、JSON-RPC method 或
+未注册 tool name。
+
+### 3.3 调用与结果
+
+设备调用的标准请求形态为：
 
 ```json
 {
-  "ok": true,
-  "source": "mcp:home-gateway",
-  "request_id": "...",
-  "content": {"reported_state": {"on": true}}
-}
-```
-
-失败结果必须保留可机读错误类别，而不能只返回字符串：
-
-```json
-{
-  "ok": false,
-  "error": {
-    "code": "permission_denied",
-    "retryable": false,
-    "message": "Tool is not granted for this home."
+  "jsonrpc": "2.0",
+  "id": "trace-42-3",
+  "method": "tools/call",
+  "params": {
+    "name": "get_weather",
+    "arguments": {"city": "北京"}
   }
 }
 ```
 
-## 4. 实现方案对比
+网络 I/O 使用本地 monotonic deadline；不向 MCP server 发明私有 `deadline_ms` 字段。需要
+关联 trace 时，使用标准 `_meta` 承载兼容的 trace context，或只在本地审计记录。
 
-### 4.1 方案 A：cAGENT 原生 MCP Client
+成功结果被限制大小并归一化为 cAGENT 的 UTF-8 JSON。HTTP、JSON-RPC 与 MCP error 统一映射为
+`not_found`、`unavailable`、`timeout`、`denied`、`invalid`、`limit` 或 `unsupported`；调用
+可能有副作用时，网络失败后不自动重试。
 
-cAGENT 直接实现 JSON-RPC、MCP 初始化、`tools/list`、`tools/call`，并用 HTTP transport 访问远端 MCP server。
+## 4. 安全与凭据
 
-优点：链路短，不依赖额外网关进程。缺点：协议版本、HTTP 流式能力、OAuth、工具缓存和动态变化都需要嵌入式实现及长期维护。仅适合后续资源充足的 Linux/NuttX 网关 profile，不适合当前 ESP32-S3 demo 的首期。
+直连的关键代价是：MCP Server token 需要位于设备的受保护配置中。MVP 只允许独立、最小权限、
+可撤销的 token；禁止把个人高权限账号、通用云 API key 或 OAuth refresh token 写入固件、
+日志、截图或示例 JSON。
 
-### 4.2 方案 B：cAGENT 原生 MCP Server
+1. endpoint、协议版本、token、allowlist、风险、timeout、结果预算由管理员配置；LLM、
+   Skill 和用户输入无权修改。
+2. 真机访问第三方服务必须使用 HTTPS 和主机名/证书验证；plain HTTP 仅限 QEMU 或隔离 LAN。
+3. 控制类、门锁、摄像头、燃气、支付等高风险工具首期不导入；server 发布它们也必须拒绝。
+4. MCP description、result、Resource/Prompt 文本可能含 prompt injection。MVP 不导入
+   Resource/Prompt，description 不能改变 system prompt、allowlist、policy 或认证配置。
+5. 记录 trace id、server id、tool、参数摘要、状态和耗时；不得记录 Authorization header、
+   token 或完整敏感状态。
 
-在设备或网关上把 smart\_home 工具直接映射为 MCP `tools/list` 与 `tools/call`。
+## 5. 实施步骤与文件
 
-优点：可被桌面 AI Host、调试工具或自动化平台发现。缺点：需要完整入站认证、Origin 校验、限流和网络暴露治理。首期仅建议在 localhost 或受控局域网网关运行。
+### 步骤 1：冻结 Profile 与测试 fixture
 
-### 4.3 方案 C：MCP Gateway / Sidecar（推荐）
+- 在 `mcp_bridge.h` 固定 endpoint、协议版本、HTTP header/body、session 和错误码契约。
+- 为 `initialize`、`tools/list`、`tools/call` 建立标准 JSON-RPC golden fixture；fixture 不含 token。
+- 新增 `tests/integration/mock_mcp_server.py`：实现同一 Profile 的标准 `/mcp` server，支持
+  正常、401、超时、错误 JSON、超长 body、session 404 和不支持 SSE 的测试情形。
 
-网关运行完整 MCP SDK。它面向外部是 MCP Client/Server，面向 cAGENT 是固定版本、最小化的本地 RPC 或 MQTT 接口。
+### 步骤 2：实现 addon MCP client
 
-优点：把可变协议和 OAuth 留在易升级的 Linux 环境；cAGENT 保持轻量；可统一审计和策略。缺点：需要维护一个网关服务。
+- 将 `mcp_bridge.c` 从 sidecar RPC 骨架实现为 bounded HTTP/JSON-RPC client。
+- 实现 initialize、session/protocol state、tools/list 解析、allowlist、catalog diff 与
+  `tools/call` callback。
+- 在 `CAGENT_ADDONS_MCP` 路径中同时链接 `remote_tool.c`；当前 Node gateway 专属的链接条件
+  不能阻止 MCP-only 构建。
+- host 单测使用 fake `caddons_http_request_fn`，覆盖错误码、schema、重连、旧 catalog
+  draining 与不重试语义。
 
-本项目 P1-P3 只采用方案 C。方案 B 是未来 exporter 能力，必须单独评审认证、Origin、
-限流和 cAGENT 安全执行 API，不能反向扩大任务 C。
+### 步骤 3：smart_home 装配
 
-## 5. Gateway 设计
+- 增加 `SMART_HOME_MCP_BRIDGE` Kconfig，选择 `CAGENT_ADDONS_MCP`。
+- 新增 `smart_home_mcp_bridge.[ch]`，读取 endpoint、server id、token、allowlist 与 timeout，
+  并与 Node 共用应用 mutation 串行边界。
+- 在 system status/LVGL 设置页显示 MCP 状态、已发现工具和最后错误；不显示 token。
+- goldfish defconfig 启用 MCP、TLS/证书依赖与 24 个工具预算；真实板端配置另行验证 Flash/RAM。
 
-### 5.1 配置清单
+### 步骤 4：联调与交付
 
-每个 MCP server 必须显式配置，不允许模型提供 URL：
+- 先运行 fake standard MCP server，完成 `mcp_*` 注册、Agent 调用与错误降级。
+- 再接一个真实、只读、支持本 Profile 的 MCP Server，保存 initialize/tools/list/tools/call
+  脱敏 trace。
+- 验证断网、token 错误、session 失效、schema 超限、工具下线和 Agent 正在执行时 refresh。
 
-```yaml
-servers:
-  - id: home-gateway
-    transport: streamable_http
-    endpoint: https://gateway.example.invalid/mcp
-    enabled: true
-    allowed_tools:
-      - home.get_status
-      - home.set_light
-      - home.run_scene
-    max_result_bytes: 2048
-    timeout_ms: 8000
-    auth_profile: home_gateway_user
-```
+## 6. 验收矩阵
 
-配置中的 endpoint、认证 profile、工具 allowlist 和预算由管理员管理。用户输入、Skill、模型输出都不能修改这些字段。
+| 用例 | 预期 |
+| --- | --- |
+| `initialize` 协商成功 | 保存版本和可选 session，随后发送 initialized |
+| allowlist 外工具 | 不注册、不出现在 LLM schema |
+| 合法 `tools/list` | 最多 4 个 `mcp_*` 工具进入 catalog，`group_id` 为 MCP 来源 |
+| `tools/call` 成功 | 标准 JSON-RPC result 归一化为 cAGENT tool result |
+| session 404 | 清空 session、重新 initialize，旧调用结构化失败 |
+| SSE/chunked/服务端请求 | 明确 `unsupported`，不阻塞网络线程 |
+| token 错误或 TLS 失败 | 结构化 `denied`/`unavailable`，本地和 Node 工具继续可用 |
+| 超时或结果超限 | `timeout`/`limit`，无副作用工具也不无界重试 |
+| core 回归 | 不修改 `packages/cAGENT/`；既有本地/Node 工具测试通过 |
 
-### 5.2 工具发现与本地注册
+## 7. sidecar 与 exporter（后续）
 
-1. Gateway 在启动或配置刷新后与 MCP server 协商能力。
-2. 获取 `tools/list` 后，仅接受 allowlist 中的名字。
-3. 为每个接受的工具保存名称、描述、输入 schema、版本和风险级别。
-4. Sidecar 为每个接受的工具生成在 `catalog_revision` 内稳定的 `route_id` 和符合
-   `[A-Za-z0-9_-]{1,64}` 的 `public_name`。
-5. 设备 glue 使用现有 `agent_register_tool()` 将每个工具注册为
-   `mcp_<server>_<tool>`，并保存 `route_id → callback context` 映射。
-6. cAGENT 继续通过现有 tool registry、guard 和 policy 执行这些代理工具。
+sidecar 适合 stdio-only server、OAuth token refresh、SSE/notifications、多 server 聚合、
+凭据不能落在设备等场景。它是将来可选的标准 MCP client adapter，不应取代或伪装 MVP 的
+设备直连标准协议。
 
-当前不注册单一 `gateway_call` 聚合工具。MCP 总工具数上限为 4；超过上限时按运行时
-allowlist priority 降序、再按 `route_id` 字典序稳定选择，并验证 tool schema buffer 与
-OpenAI request buffer。
+MCP exporter/server 是相反方向：把 smart_home 工具暴露给外部 MCP Host。它需要独立评审
+入站认证、Origin、限流、工具自省和安全执行，不能随 client MVP 一起实现。
 
-### 5.3 调用路径
-
-```text
-LLM tool_call
-  -> cAGENT tool registry
-  -> cAGENT policy callback
-  -> mcp_* remote tool callback
-  -> authenticated HTTP RPC v1
-  -> MCP Gateway allowlist + argument validation
-  -> MCP tools/call
-  -> normalized result
-  -> cAGENT session tool message
-  -> LLM final response
-```
-
-请求携带 `request_id`、`trace_id`、deadline 与 `route_id`。Gateway 必须把 trace 记录在
-审计日志中，并将 deadline 传递到 MCP 调用，避免 Agent 取消后网关继续执行高风险动作。
-
-## 6. Gateway 与 cAGENT 的轻量 RPC
-
-设备端只实现两个固定 endpoint。默认 sidecar 端口为 `18800`；QEMU 使用
-`http://10.0.2.2:18800`，真机使用同网段 host。响应必须是带 `Content-Length` 的
-HTTP/1.1 JSON；设备端不处理 SSE 或 chunked body。
-
-`GET /v1/tools` 返回工具发现结果：
-
-```json
-{
-  "version": 1,
-  "catalog_revision": "amap-20260805-1",
-  "tools": [{
-    "route_id": "amap:weather",
-    "server": "amap",
-    "name": "weather",
-    "public_name": "mcp_amap_weather",
-    "description": "Get weather for a city.",
-    "input_schema": {"type":"object","properties":{"city":{"type":"string"}}},
-    "risk": "read_only",
-    "timeout_ms": 8000
-  }]
-}
-```
-
-`POST /v1/call` 请求：
-
-```json
-{
-  "version": 1,
-  "request_id": "...",
-  "trace_id": "...",
-  "deadline_ms": 8000,
-  "route_id": "amap:weather",
-  "arguments": {"city": "北京"}
-}
-```
-
-成功和失败响应：
-
-```json
-{"version":1,"request_id":"...","ok":true,
- "content":{"weather":"晴","temperature_c":26}}
-
-{"version":1,"request_id":"...","ok":false,
- "error":{"code":"unavailable","retryable":true,"message":"..."}}
-```
-
-`route_id` 是实际路由身份，`public_name` 只给 LLM 使用；设备不能根据 public name 反推
-server URL。错误码固定为 `not_found`、`unavailable`、`timeout`、`denied`、`invalid`、
-`limit`。sidecar 对相同 `request_id` 保存短期结果；有副作用工具没有幂等保证时不得因网络
-错误自动重试。
-
-## 7. MCP Server/exporter 模式（未来）
-
-本节不属于任务 C 的 P1-P3，不要求修改 cAGENT core。只有出现明确外部 Host 接入需求后，
-才重新评审工具枚举/schema 导出、按名安全执行和入站认证。
-
-Gateway 可选择性向外部 Host 暴露以下能力：
-
-| MCP 类型   | 示例                                                  | 默认权限           |
-| -------- | --------------------------------------------------- | -------------- |
-| Tool     | `home.get_status`、`home.set_light`、`home.run_scene` | 查询默认可用；控制需显式授权 |
-| Resource | `home://devices`、`home://rooms/bedroom/state`       | 只读、脱敏、大小受限     |
-| Prompt   | `home-assistant-safe-control`                       | 用户显式选择，不自动注入   |
-
-`set_light` 等 tool 仍必须经过 smart\_home policy。MCP Server 不能因为外部 Host 已经做过确认，就绕开设备级权限和参数校验。
-
-对 Streamable HTTP：应在网关验证 `Origin`，默认只绑定 localhost 或家庭 LAN；使用 TLS 和 Bearer token；token 必须校验受众与 scope。不要采用旧 HTTP+SSE transport 作为新实现的唯一依赖。
-
-## 8. 安全模型
-
-### 8.1 信任边界
-
-```text
-不可信：LLM 输出、外部 MCP 文本、远端 server 描述、网络包
-半可信：用户批准的 MCP server、家庭 LAN
-可信：本地 policy、设备密钥、Gateway 配置 allowlist
-```
-
-外部 MCP Resource、Prompt、tool description 都可能含 prompt injection。它们只能作为数据，不能改变 allowlist、Policy、设备权限、认证配置或系统 prompt 的强制规则。
-
-### 8.2 最低控制项
-
-1. 每个 server 使用独立身份和最小 scope；禁止 token passthrough。
-2. URL、工具 allowlist、最大结果大小、timeout、风险级别均为静态管理配置。
-3. 控制类工具默认关闭；门锁、摄像头、燃气、支付等高风险能力第一阶段不暴露。
-4. Gateway 与设备端均验证参数范围；不能只信任 JSON Schema。
-5. 所有调用记录 `trace_id`、调用者、工具、摘要化参数、结果和耗时；日志不得记录 API Key、Bearer token 或完整敏感状态。
-6. 超时、取消或连接断开后，查询真实设备状态；禁止无界重试。
-
-## 9. Xiaomi / Matter 接入位置
-
-小米生态不应直接改变 MCP 设计。正确边界如下：
-
-```text
-MCP Host / external service
-          |
-      MCP Gateway
-          |
-     device_service
-      /          \
-Matter adapter   authorized vendor adapter
-      |                 |
-Matter-capable      approved Xiaomi service / bridge
-Xiaomi device
-```
-
-优先使用 Matter adapter 接入具备相应能力的小米设备或网关。对于非 Matter 存量设备，只有在获得正式、可维护的厂商授权接口后才增加 vendor adapter；不把逆向云接口或米家账号 token 纳入正式设计。
-
-## 10. 分期实施
-
-### P1：文档和本地 PoC
-
-1. 冻结本文 HTTP RPC v1、默认端点、错误码与审计字段。
-2. 使用 fake MCP server 和 sidecar，验证标准 initialize/tools/list/tools/call。
-3. cAGENT 全量注册最多 4 个 `mcp_*` 工具，验证 deadline、allowlist、schema 和结果上限。
-
-### P2：受控 MCP Client
-
-1. Gateway 实现 MCP 初始化和 `tools/list` / `tools/call`。
-2. 启用 server allowlist、工具 schema 缓存和版本记录。
-3. 通过 catalog diff 更新 cAGENT 动态工具，并接入现有 tool enable/disable UI。
-
-### P3：smart\_home/真机集成
-
-1. QEMU 与 BOX-3 连接 host sidecar，完成真实外部 MCP 工具演示。
-2. 增加设备 service token、结构化 trace、断线/超时/错误降级。
-3. 保存 MCP Inspector/兼容 Host 与设备端 `mcp_*` 调用证据。
-
-### P4：生产化
-
-1. TLS/mTLS、密钥轮换、设备/用户/家庭级 scopes。
-2. 协议版本兼容矩阵、升级策略和更多 transport 评估。
-3. MCP exporter/server、审计导出、速率限制和端到端 tracing 另行设计。
-
-## 11. 验收用例
-
-| 用例                       | 预期                               |
-| ------------------------ | -------------------------------- |
-| server 提供未 allowlist 的工具 | Gateway 不注册、不暴露给 LLM             |
-| MCP tool 返回超过预算          | Gateway 截止并返回结构化 `limit` 错误      |
-| Agent 被取消                | gateway 调用取消或在 deadline 后停止；不再重试 |
-| 外部 Resource 含注入指令        | 只作为数据处理，不修改 policy/配置            |
-| 已禁用 smart\_home 工具       | 无法通过 MCP 绕过本地 tool guard         |
-| 无效 token 或错误 audience    | MCP Server 返回认证失败，不执行工具          |
-| 同一 request id 重试          | 返回短期缓存结果；无幂等保证的副作用工具不重复发送      |
-
-## 12. 参考资料
+## 8. 参考资料
 
 - [MCP Architecture](https://modelcontextprotocol.io/docs/learn/architecture)
-- [MCP Transports](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
-- [MCP Authorization](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization)
+- [MCP Streamable HTTP transport](https://modelcontextprotocol.io/specification/2025-03-26/basic/transports)
+- [MCP protocol changelog](https://modelcontextprotocol.io/specification/draft/changelog)
 
-文档中的 MCP 版本和 transport 细节应在实现启动前再次核对官方规范；Gateway 应记录实际协商的协议版本，不能假设所有 server 都支持同一代 transport。
+实现前再次核对官方的目标版本；任何新版本支持应作为明确的兼容矩阵条目，而非隐式升级。

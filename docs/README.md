@@ -23,7 +23,7 @@
 | 文件 | 任务 | 内容 |
 |------|------|------|
 | [multi-device-collaboration-plan.md](plans/multi-device-collaboration-plan.md) | B | 多设备协作方案（中心协调、device_service、Saga） |
-| [mcp-extension-plan.md](plans/mcp-extension-plan.md) | C | MCP 协议扩展方案（网关/sidecar、RPC v1） |
+| [mcp-extension-plan.md](plans/mcp-extension-plan.md) | C | MCP 协议扩展方案（设备直连标准 MCP Profile） |
 | [llm-backend-toolcall-comparison.md](plans/llm-backend-toolcall-comparison.md) | D | 多 LLM 工具调用对比方案 |
 | [security-policy-plan.md](plans/security-policy-plan.md) | E | policy 细粒度策略方案 |
 | [tool-access-control-plan.md](plans/tool-access-control-plan.md) | E | 工具启停/开关方案（已实现） |
@@ -36,7 +36,7 @@
 | 文件 | 内容 |
 |------|------|
 | [cagent-addons-design.md](design/cagent-addons-design.md) | addons 方案 v1（已标记 superseded） |
-| [cagent-addons-design-rev2.md](design/cagent-addons-design-rev2.md) | **当前事实**：WS/OpenClaw + 全量远程工具注册 + MCP sidecar |
+| [cagent-addons-design-rev2.md](design/cagent-addons-design-rev2.md) | **当前事实**：WS/OpenClaw + 全量远程工具注册 + 标准 MCP 直连 |
 | [cagent-tool-introspection-group-id-design.md](design/cagent-tool-introspection-group-id-design.md) | 工具内省与 group_id 语义设计 |
 | [config-store-plan.md](design/config-store-plan.md) | 统一 JSON 配置存取模块方案 |
 | [session-persistence-plan.md](design/session-persistence-plan.md) | cAGENT 会话持久化（export/import）方案 |

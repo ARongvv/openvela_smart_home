@@ -3,7 +3,7 @@
 > 状态：2026-08-05，竞赛 MVP 设计（已按当前 smart_home/cAGENT API 复核，待实施）。
 >
 > 本文定义自建手机 App 的边界、接口和交付节奏。它补充 `smart_home` 的 LVGL
-> 设备端 UI，不替代 cAGENT、Node 或 MCP sidecar。远程工具接入原则以
+> 设备端 UI，不替代 cAGENT、Node 或 MCP client。远程工具接入原则以
 > `docs/design/cagent-addons-design-rev2.md` 为准。
 
 ## 一、目标与产品定位
@@ -29,7 +29,7 @@
 ### 1.2 明确不做
 
 1. 不在 App 内运行 LLM、Tool Registry、MCP client 或 OpenClaw Node client。
-2. 不让 App 直接调用 Node、MCP sidecar 或任意 cAGENT tool name。
+2. 不让 App 直接调用 Node、MCP endpoint 或任意 cAGENT tool name。
 3. 不做设备配网、账号体系、家庭成员共享、自动化编排、视频监控、商城和云端远控。
 4. 不将“所有远程工具”变成 App 的通用工具列表；App 面向家庭设备和场景，而不是调试器。
 5. 不展示 ReAct 原始 prompt、隐式推理过程、token、第三方服务凭据或网络地址。
@@ -70,7 +70,7 @@ openvela smart_home（唯一控制权）
 | App | 发出用户意图；渲染状态、结果和时间线 | 判定权限；伪造设备成功；访问远程工具/第三方 key |
 | Bridge | 验证手机会话；转发受限 App API；缓存短期快照；推送事件 | 自行控制设备；决定 AI 使用哪个 Tool；保存 MCP OAuth/API key |
 | openvela 应用层 | 执行控制；维护状态；调用 policy/cAGENT；产生日志事件 | 信任未鉴权的 App 请求 |
-| cAGENT/addons | 推理、调用 Tool、访问 Node/MCP sidecar | 对手机暴露任意内部 Tool RPC |
+| cAGENT/addons | 推理、调用 Tool、访问 Node/MCP Server | 对手机暴露任意内部 Tool RPC |
 
 无论入口是 LVGL、App 手动控制还是 AI 对话，最终设备动作都必须经过同一个
 `device_service` 和同一个 policy 检查。只有设备执行成功或收到节点确认后，才发布
@@ -224,7 +224,7 @@ agent.run.started | agent.message | agent.action | agent.completed | agent.faile
    原因；`confirmation_required` + App 二次确认是后续独立的确认协议，
    不列入当前 MVP 验收。
 4. API 仅允许本方案列出的资源和动作，设置请求大小、频率、并发 run、单个事件缓存上限。
-5. MCP/API key、LLM key、OpenClaw shared token 只存在其应在的网关/sidecar 配置中；
+5. MCP token、LLM key、OpenClaw shared token 只存在其应在的设备受保护配置或受控网关配置中；
    手机上的流量、存储和时间线均不包含它们。
 
 ### 6.2 状态一致性与故障恢复

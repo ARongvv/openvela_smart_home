@@ -16,8 +16,8 @@
 
 SmartHome AI Agent 运行在 openvela（NuttX RTOS）上，用自研 cAGENT 框架做 ReAct 推理，
 自然语言控制灯光/空调等（虚拟）家居设备。当前任务 B 的 addons 协议库与
-gateway/glue 核心已完成，正向 smart_home 应用接入收口；任务 C 的 MCP bridge/
-sidecar 尚待实施。
+gateway/glue 核心已完成，正向 smart_home 应用接入收口；任务 C 的标准 MCP 直连 client
+尚待实施。
 
 ---
 
@@ -42,12 +42,12 @@ openvela_smarthome/
 │   ├── src/transport/            # WS transport：client/server、peer、读线程、写互斥
 │   ├── src/node/                 # WS frame、OpenClaw proto、client、gateway（已实现）
 │   ├── src/glue/remote_tool.c    # 动态 catalog/mutation/inflight（已实现）
-│   ├── src/mcp/mcp_bridge.c      # MCP bridge 骨架（P3 待实现）
+│   ├── src/mcp/mcp_bridge.c      # 标准 MCP Streamable HTTP client 骨架（P3 待实现）
 │   └── tests/                    # 6 个 host 测试 + golden frame fixtures
 ├── board/                        # goldfish / esp32s3-box-3 的 defconfig
 ├── docs/
 │   ├── cagent-addons-design.md       # 任务 B/C v1 历史设计（页首已标记 superseded）
-│   ├── cagent-addons-design-rev2.md  # ★ 当前事实：WS + 全量远程工具注册 + MCP sidecar
+│   ├── cagent-addons-design-rev2.md  # ★ 当前事实：WS + 全量远程工具注册 + 标准 MCP 直连
 │   ├── cagent-tool-introspection-group-id-design.md # 工具三维属性 + 只读自省 API（待实现）
 │   ├── mobile-companion-app-design.md # 手机 Companion App 方案（独立于任务 B/C 主链）
 │   ├── multi-device-collaboration-plan.md   # 多设备协作规划（已提交）
@@ -104,9 +104,10 @@ openvela_smarthome/
    - 本地 9 个细粒度工具保持不变，不改成聚合工具；
    - 预算为 9 local + 最多 8 Node + 最多 4 MCP = 21，smart_home 显式配置
      `CONFIG_CAGENT_MAX_TOOLS=24`，并验证真实 schema/request buffer。
-3. **MCP：host sidecar 讲标准 MCP，设备只讲最小 RPC v1**
-   - 默认 sidecar `18800`；QEMU 为 `http://10.0.2.2:18800`；
-   - 设备使用 `GET /v1/tools`、`POST /v1/call`；SSE/session/OAuth/第三方凭据止于 sidecar。
+3. **MCP：设备直连标准 MCP Streamable HTTP tools-only Profile**
+   - 默认 QEMU endpoint 为 `http://10.0.2.2:<port>/mcp`；真机使用受控 HTTPS endpoint；
+   - 设备执行 `initialize`、`notifications/initialized`、`tools/list`、`tools/call`；不支持
+     stdio、SSE 流、OAuth 或 server→client request；复杂 server 后续才使用 sidecar。
 4. **provider：本期延后**
    - P1-P3 使用现有 `agent_register_tool()`/`agent_unregister_tool()`；
    - provider 只在远端工具达到几十个、插件频繁加载或多 Agent 发现时重新评审；
@@ -148,16 +149,16 @@ openvela_smarthome/
    WS/OpenClaw 客户端、gateway 与 golden frames，避免两个自建端“错误兼容”。
 2. 把 gateway/catalog mutation 接入 smart_home 的单 worker，动态工具状态接入
    Tool Access UI，并在 board defconfig 中验证 `CONFIG_CAGENT_MAX_TOOLS=24`。
-3. P2 应用闭环通过后实施 MCP bridge + Python sidecar，保存标准 MCP trace。
+3. P2 应用闭环通过后实施标准 MCP 直连 client，保存脱敏 JSON-RPC trace。
 
 ### 5.2 任务 B/C 实施（按 rev2 分期）
 
 | 阶段 | 内容 | 依赖 |
 |------|------|------|
-| **P0** contract 冻结 | transport ownership、默认端点、容量、命名、错误码、MCP RPC、golden frames | **已完成** |
+| **P0** contract 冻结 | transport ownership、默认端点、容量、命名、错误码、MCP Client Profile、golden frames | **已完成** |
 | **P1** WS/Node 协议层 + node demo | `ws_transport`、WS frame、`node_proto`、Node client 已完成；`sensor_node` 与独立 mock 待补 | P0；**库完成，demo 待补** |
 | **P2** gateway + 动态 glue（任务 B） | 多 peer、pending、catalog/mutation/inflight 已完成；smart_home/UI/board 接入待补 | P1；**核心完成** |
-| **P3** MCP bridge（任务 C） | 标准 MCP sidecar、最小 RPC、`mcp_*` 发现/注册/调用、故障降级 | P2 glue 稳定后 |
+| **P3** MCP client（任务 C） | 标准 Streamable HTTP Profile、`mcp_*` 发现/注册/调用、故障降级 | P2 glue 稳定后 |
 | **P4** 真机与扩展 | BOX-3、容量/故障验收；真实 ai_agent 双向互通为 best-effort 加分项 | P3 |
 
 ### 5.3 已冻结的实现细节
@@ -183,7 +184,7 @@ openvela_smarthome/
 
 - cAGENT 无异步/步进 loop、无长期记忆、无工具并行（capability-gap.md 已裁决 defer）；
 - MQTT/BLE transport、WSS 和 tool provider 均为 P4 之后的独立演进项；
-- 任务 C 首期可使用现有或自建的标准 MCP server 包装高德 REST，但 sidecar 必须保存真实
+- 任务 C 首期可使用现有或自建的标准 MCP server 包装高德 REST；设备必须保存真实
   `initialize/tools/list/tools/call` trace，不能只用普通 REST 冒充 MCP。
 
 ---

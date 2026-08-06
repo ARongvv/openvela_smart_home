@@ -2,8 +2,8 @@
 
 > **已被修订：**本文是 v1 历史设计，仅用于理解演进背景，不再作为实现依据。
 > 当前设计事实来源是 [`docs/design/cagent-addons-design-rev2.md`](cagent-addons-design-rev2.md)：
-> Node 以 WS/OpenClaw 为主传输、远程工具全量动态注册、MCP 使用 host sidecar + 设备端
-> 最小 RPC，本地 9 个工具保持细粒度，provider 延后评估。
+> Node 以 WS/OpenClaw 为主传输、远程工具全量动态注册、MCP 使用设备直连的标准
+> Streamable HTTP tools-only Profile，本地 9 个工具保持细粒度，provider 延后评估。
 
 本文档是复赛任务 **B（多设备协作，OpenClaw Node 协议）** 与 **C（MCP 协议扩展）**
 的实施方案，定义新包 `packages/cagent_addons/` 的架构、协议、API 与分期计划。
@@ -11,7 +11,7 @@
 上游规划文档（目标与约束的来源，本文档不重复论证）：
 
 - `docs/plans/multi-device-collaboration-plan.md`：中心协调、边缘确定性执行、安全链在 LLM 之外闭合
-- `docs/plans/mcp-extension-plan.md`：完整 MCP 部署在网关/sidecar，嵌入式端只接入受限桥接接口
+- `docs/plans/mcp-extension-plan.md`：设备直连标准 MCP 的受限 Client Profile 与后续 sidecar 边界
 
 ## 1. 目标
 

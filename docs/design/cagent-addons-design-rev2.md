@@ -1,4 +1,4 @@
-# cagent\_addons 设计修订 v2：WS Node、最小 MCP RPC 与全量远程工具注册
+# cagent\_addons 设计修订 v2：WS Node、标准 MCP 直连与全量远程工具注册
 
 > 状态：2026-08-05，基于任务 B/C 的实现讨论修订。
 >
@@ -20,12 +20,12 @@
 | Node 主传输             | **WebSocket over TCP**                    | 与 openvela `ai_agent` 的 OpenClaw Node 参考实现兼容；两节点比赛演示不引入 broker 运维成本 |
 | Node 扩展              | 定义 transport 抽象；MQTT/BLE 只预留接口            | 协议语义与传输解耦，但不让 P1 被第二套 transport 阻塞                                  |
 | Node 工具暴露            | **全量动态注册** `node_<id>_<command>`          | 工具语义清晰、LLM 参数准确率和演示可读性优先                                            |
-| MCP 设备端              | 最小 RPC v1：`GET /v1/tools`、`POST /v1/call` | 不在固件实现持续演进的 MCP transport、SSE、会话和 OAuth                             |
-| MCP 主机端              | Python sidecar 使用标准 MCP SDK               | sidecar 才是标准 MCP client；第三方凭据不进入固件                                  |
+| MCP 设备端              | **标准 MCP Streamable HTTP tools-only client** | 保持标准 JSON-RPC 生命周期；固定 MVP Profile，不承诺兼容任意 transport 或 server |
+| MCP 主机端              | **MVP 不需要 sidecar**                         | QEMU 可直连主机 MCP Server；sidecar 是 OAuth/stdio/复杂 server 的后续适配层       |
 | 本地工具                 | 保留现有 9 个细粒度工具                             | 不牺牲工具准确率、独立启停、policy 和 LVGL 可解释性                                    |
 | cAGENT tool provider | **本期不实现**，保留为规模化演进                        | 当前远程工具上限可控，普通 registry 更直接、测试面更小                                    |
 
-一句话：本期采用“**WS/OpenClaw + 全量远程工具注册 + MCP sidecar**”；provider
+一句话：本期采用“**WS/OpenClaw + 全量远程工具注册 + 标准 MCP 直连**”；provider
 是工具规模或来源复杂度真正超过静态 registry 上限后的通用解，而不是任务 B/C 的前置条件。
 
 ## 二、Node：保持 WS/OpenClaw 兼容，传输层可替换
@@ -193,11 +193,11 @@ MCP 的 JSON Schema 可能明显更大。
 
 ### 3.3 远程工具注册方式
 
-Node 上线或 MCP sidecar 发现工具后，由 glue 使用完整 `agent_tool_t` 调用
+Node 上线或 MCP `tools/list` 发现工具后，由 glue 使用完整 `agent_tool_t` 调用
 `agent_register_tool()`：
 
 ```text
-Node connect / GET /v1/tools
+Node connect / MCP tools/list
   → glue 校验工具元数据、名称、数量和 schema
   → 分配并持有 agent_tool_t + name/description/schema/context
   → agent_register_tool()
@@ -206,7 +206,7 @@ Node connect / GET /v1/tools
 LLM tool_call
   → agent_tool_execute()
   → remote-tool glue callback
-  → Node WS invoke 或 MCP sidecar RPC
+  → Node WS invoke 或 MCP tools/call
 ```
 
 Node 名称采用 `node_<node_id>_<command>`，MCP 名称采用
@@ -276,68 +276,77 @@ object schema。为提升 LLM 调用准确率，允许在不破坏旧 Node 的�
 
 gateway 对未知 `toolMeta` 忽略；旧 Node 保持可连接，新 Node 才获得精确 schema。
 
-## 四、MCP：设备端最小 RPC，主机 sidecar 使用标准 MCP
+## 四、MCP：设备直连标准 MCP 的受限客户端 Profile
 
-### 4.1 是否需要与 ai\_agent 保持一致
+### 4.1 决策、边界与 cAGENT core
 
-不需要在**设备端线协议**上复制 `ai_agent/src/tools/mcp_client.c`。它直接在设备端执行
-MCP JSON-RPC 的 `initialize / tools/list / tools/call`，但有态 HTTP transport、SSE、
-`Mcp-Session`、OAuth 和规格演进都会直接落到固件。
-
-本方案保持的是 MCP 的**集成语义**：外部 MCP 工具被发现、注册给 Agent 并调用；标准
-MCP 由 host sidecar 真实执行。为证明符合任务 C，交付必须包含 sidecar 源码、使用的
-MCP SDK/版本、`tools/list` 与 `tools/call` trace，以及设备端 `mcp_*` 工具的注册和调用
-演示。不能只声称“这是 MCP”。
-
-### 4.2 架构与固定 RPC v1
+任务 C 的 MVP 由 `cagent_addons` 直接作为 **标准 MCP Client** 连接一个受控的 MCP
+Server。设备使用 MCP 的 JSON-RPC `initialize`、`notifications/initialized`、
+`tools/list` 与 `tools/call`，不再使用 `GET /v1/tools`、`POST /v1/call` 等私有桥接
+协议。MCP 的标准数据层是 JSON-RPC；远程 server 使用 Streamable HTTP，stdio 要求 client
+启动子进程，不属于 NuttX MVP 范围。
 
 ```text
-openvela / cAGENT                         host sidecar
+openvela / cAGENT                         标准 MCP Server
 ------------------                       --------------------------
-mcp_bridge callback  -- HTTP RPC v1 -->  Python service
-  GET  /v1/tools                           MCP SDK client
-  POST /v1/call                            initialize / tools/list / tools/call
-                                           高德或其他 MCP Server
+mcp_client addon  -- Streamable HTTP -->  /mcp
+  JSON-RPC initialize                       tools/list / tools/call
+  JSON-RPC tools/list                       高德或其他受控服务
+  JSON-RPC tools/call
 ```
 
-默认 MCP sidecar 端口为 `18800`。QEMU 默认访问
-`http://10.0.2.2:18800`；真机使用 `http://<LAN-host>:18800`。设备端固定调用
-`GET /v1/tools` 和 `POST /v1/call`，host/port 允许由 `/data` 运行时配置覆盖。
+这不会修改 `packages/cAGENT/` core：MCP client 是 addon 的 backend；每个发现的 tool
+仍通过既有 `remote_tool` catalog、`agent_register_tool()`、policy、guard 与 mutation
+queue 注册为普通 `agent_tool_t`。MCP 工具的来源 `group_id` 使用既有 MCP 值，风险映射为
+既有 `flags`；cAGENT 不需要知道 MCP、HTTP 或 JSON-RPC。
 
-设备端只认识固定版本 RPC v1：
+这不是“实现任意 MCP Server”的承诺。MVP 是一个版本固定、能力受限的标准客户端
+Profile；未实现的标准可选能力必须显式拒绝，不能静默降级为私有协议。
 
-```text
-GET /v1/tools
-  → {"version":1,"catalog_revision":"...",
-     "tools":[{"route_id":"amap:weather","server":"amap",
-       "name":"weather","public_name":"mcp_amap_weather",
-       "description":"...","input_schema":{...},
-       "risk":"read_only","timeout_ms":8000}]}
+### 4.2 MCP Client Profile v1
 
-POST /v1/call
-  → {"version":1,"request_id":"...","trace_id":"...",
-     "deadline_ms":8000,"route_id":"amap:weather","arguments":{...}}
-  ← {"version":1,"request_id":"...","ok":true,"content":{...}}
-     或 {"version":1,"request_id":"...","ok":false,
-         "error":{"code":"unavailable","retryable":true,"message":"..."}}
-```
+| 项目 | MVP 支持 | 明确不支持 |
+| --- | --- | --- |
+| transport | 一个配置固定的 Streamable HTTP endpoint（例如 `/mcp`） | stdio、旧 HTTP+SSE endpoint 自动回退 |
+| 生命周期 | `initialize` → `notifications/initialized` → `tools/list` → `tools/call` | server 发起的 sampling、elicitation、roots、logging 请求 |
+| 工具 | 显式 allowlist、最多 4 个、同步调用 | Resource、Prompt、Task、工具并行 |
+| HTTP body | UTF-8 JSON-RPC；同步 `application/json` 响应 | SSE 流式响应、chunked 无限流 |
+| 会话 | 保存 server 返回的 `Mcp-Session-Id`，后续携带；收到 session 404 后重新 initialize | 多 session、长连接 GET notification stream |
+| 协议版本 | MVP 固定 `2025-03-26`；初始化协商后在后续请求携带协议版本 header | “始终兼容最新 MCP” |
 
-`/v1/tools` 返回 sidecar allowlist 后的工具，最多 4 个；设备端对每个结果执行名称、
-description、schema、数量和总 buffer 校验，再动态注册 `mcp_*` 工具。`/v1/call` 只允许
-调用当前注册的 allowlist 工具，不能成为任意 URL、任意 MCP 方法或任意 shell 的代理。
+MVP 协议版本固定为 `2025-03-26`。endpoint 使用配置中的
+`http://10.0.2.2:<port>/mcp`（QEMU host）或 `https://<mcp-host>/mcp`（真机 LAN/公网）。
+HTTP 只允许 QEMU/受控 LAN 开发；真机访问
+第三方 server 必须使用 HTTPS，并校验证书/主机名。MCP URL、协议版本、Bearer token、
+allowlist、每工具 timeout 和结果上限均来自管理员配置；LLM、Skill 和用户文本不能改变它们。
 
-### 4.3 Sidecar 职责与安全
+`tools/list` 得到的 tool name、description 与 `inputSchema` 是不可信网络输入。addon 必须
+限制 JSON 深度、schema/description 长度、工具总数和允许的 schema 子集，然后生成唯一的
+`mcp_<server>_<tool>` public name；内部 route identity 使用 `<server-id>:<tool-name>`，
+不得让 LLM 提供 URL 或任意 JSON-RPC method。
 
-sidecar 负责 MCP session/SSE/OAuth/版本协商、第三方重试与凭据保存；高德 key 等第三方
-凭据仅来自主机环境变量或安全存储，永不下发到设备、日志或截图中。
+### 4.3 调用、超时和安全
 
-设备与 sidecar 仍必须互相认证：P1 可使用每设备 service token + 固定 LAN allowlist；
-跨网部署必须启用 TLS、短期 token 或 mTLS。还需要：
+每个 cAGENT `mcp_*` callback 生成 MCP JSON-RPC `tools/call` 请求，并以本地 monotonic
+deadline 限制 connect、send、header 与 body read。deadline 是设备本地时间，**不作为私有
+`deadline_ms` 字段发送给 MCP server**；如需关联审计，可在标准 `_meta` 中传入 trace
+context。tool result 仅接受受限大小的结构化内容并归一化为 cAGENT result JSON。
 
-- sidecar 限制请求/响应大小、并发数和 per-call timeout；
-- 错误映射为稳定的 `not_found`、`unavailable`、`timeout`、`denied`、`invalid`；
-- trace id 贯穿设备、sidecar 和 MCP 调用日志，日志脱敏；
-- sidecar 不可达时保留本地工具可用，MCP 工具返回结构化失败，Agent 能降级回答。
+- HTTP/JSON-RPC/MCP error 映射为 `not_found`、`unavailable`、`timeout`、`denied`、
+  `invalid` 或 `limit`；MCP 失联不影响本地/Node 工具。
+- 工具 allowlist 是设备侧第二道边界；高风险控制工具首期默认不导入，即使远端 server
+  在 `tools/list` 中发布它们。
+- 直连意味着设备保存访问 MCP server 的限权 token。token 只能位于受保护配置，不进入
+  trace、工具输出、UI 或日志；不得使用个人高权限 API key。
+- 远端 description、result、Resource/Prompt 文本都可能包含 prompt injection；MVP 不导入
+  Resource/Prompt，tool description 只作为受限元数据，不可修改 policy 或 system prompt。
+
+### 4.4 sidecar 的后续定位
+
+sidecar 不再是 MVP 前提。仅当目标 server 需要 stdio、OAuth token refresh、SSE/长期通知、
+多个协议版本兼容或第三方凭据必须离开设备时，在 host/Raspberry Pi/NAS 部署标准 MCP client
+sidecar；它可以向设备提供受控适配接口。引入 sidecar 必须另行版本化，不能改变本节 MVP
+的标准 MCP 直连语义。
 
 ## 五、tool provider：延后而非删除
 
@@ -369,11 +378,11 @@ MCP server 是 exporter，不是 provider。未来 provider 应采用结构化�
                  │                 │
        node_<id>_<command>     mcp_<server>_<tool>
                  │                 │
-           cagent_addons          MCP bridge callback
+           cagent_addons          MCP client callback
                  │                 │
-        WS / future transport     HTTP RPC v1
+        WS / future transport     MCP Streamable HTTP
                  │                 │
-            OpenClaw Node       host sidecar → MCP Server
+            OpenClaw Node       标准 MCP Server
 ```
 
 示例：
@@ -396,13 +405,13 @@ LLM tool call
   → cAGENT disabled / 参数大小 / 调用次数限制
   → agent_set_policy_callback()
   → glue 的工具归属、在线和权限检查
-  → WS token 或 sidecar 身份认证
+  → WS token 或 MCP server 的 TLS / 限权 Bearer 认证
   → 远端执行与结构化结果
 ```
 
 对 Node 动态工具，`AGENT_TOOL_FLAG_READ_ONLY`、`AGENT_TOOL_FLAG_SIDE_EFFECT` 和
 `timeout_ms` 要由 command metadata 或 glue 默认策略填写。MCP 工具默认不应被视为
-只读；必须由 sidecar allowlist 明确标注风险。Skill/prompt 只能帮助模型选择，不能替代
+只读；必须由设备侧 allowlist 明确标注风险。Skill/prompt 只能帮助模型选择，不能替代
 这些强制检查。
 
 资源上限至少包括：最大 Node、每 Node 命令数、最大 MCP 工具、工具总数、WS 帧大小、
@@ -420,9 +429,9 @@ pending invoke 数、工具 schema buffer、HTTP request/response buffer 与 too
 | 单工具禁用            | schema 不包含该工具；旧调用也被 guard/policy 拦截               |
 | Node metadata 缺失 | 仍能以兼容空 schema 注册；带 metadata 时模型获得精确 schema        |
 | WS 健壮性           | mask、ping/pong、close、超长帧、并发发送和断线唤醒均通过 host 测试     |
-| MCP discovery    | `/v1/tools` allowlist 工具注册为 `mcp_*`，schema 更新     |
-| MCP 调用           | `/v1/call` 贯穿设备、sidecar、MCP trace；无第三方 key 出现在设备端 |
-| Sidecar 故障       | MCP 返回结构化错误，本地/Node 工具仍可运行                        |
+| MCP discovery    | 标准 `initialize`/`tools/list` 的 allowlist 工具注册为 `mcp_*`，schema 更新 |
+| MCP 调用           | 标准 `tools/call` trace 贯穿设备与 MCP Server；凭据已脱敏              |
+| MCP 连接故障       | MCP 返回结构化错误，本地/Node 工具仍可运行                            |
 
 ## 九、实施分期
 
@@ -432,9 +441,10 @@ pending invoke 数、工具 schema buffer、HTTP request/response buffer 与 too
 - **P2：gateway glue + 全量 Node 工具注册（任务 B）**
   - mutation queue、remote tool catalog、`node_*` 注册/注销、group\_id、LVGL/Console trace；
   - QEMU/host 双节点演示与容量压力测试。
-- **P3：MCP sidecar + 最小 RPC（任务 C）**
-  - `mcp_gateway.py`、高德 MCP 接入、`mcp_*` 发现/注册/调用、认证和故障降级；
-  - 保存 MCP 协议 trace 与复赛增量说明。
+- **P3：标准 MCP 直连 client（任务 C）**
+  - Streamable HTTP Profile、`initialize`/`tools/list`/`tools/call`、`mcp_*`
+    发现/注册/调用、认证和故障降级；
+  - 保存 MCP JSON-RPC trace 与复赛增量说明。
 - **P4：真机与扩展**
   - BOX-3 双机演示、WSS、MQTT/BLE transport 评估；
   - 仅在工具规模触发条件满足时重新评审 provider。
@@ -444,7 +454,8 @@ pending invoke 数、工具 schema buffer、HTTP request/response buffer 与 too
 1. WS 是本期 Node 主传输；MQTT/BLE 是解耦后的候选 transport，不是未验证的首期承诺。
 2. 本地 9 工具保持细粒度；容量压力优先由远端工具策略解决。
 3. 全量远程工具注册当前可行，但依赖 24 工具预算、持久元数据和空闲期 mutation queue。
-4. 设备端不复刻 ai\_agent 的完整 MCP client；sidecar 使用标准 MCP，设备端使用版本固定的最小 RPC。
+4. 设备端实现版本固定的标准 MCP Streamable HTTP tools-only Profile；不实现 stdio、OAuth、
+   SSE 流或任意 server 的无界兼容。复杂 server 的适配可在后续使用 sidecar。
 5. provider 与 MCP exporter 都保留为未来能力，但不得扩大 P1-P3 的实现范围。
 
 ## 十一、实施前必须收敛的细节
@@ -548,24 +559,24 @@ connection_gen 防止旧连接的 disconnect 删除重连后的同名节点
 `sensor_node` 演示命令必须携带精确 schema，否则 `set_fan(on, speed)` 等带参数工具的
 模型调用准确率无法保证。
 
-MCP RPC 的实现字段以以下语义为准，并与 §4.2、`mcp-extension-plan.md` 保持一致：
+MCP Client Profile 的实现字段以 §4.2 和 `mcp-extension-plan.md` 为准：
 
 ```text
-GET /v1/tools
-  version + catalog_revision
-  tools[]: route_id, server, name, public_name,
-           description, input_schema, risk, timeout_ms
+POST <configured /mcp endpoint>
+  JSON-RPC initialize
+  → serverInfo, capabilities, protocolVersion, optional Mcp-Session-Id
 
-POST /v1/call
-  version, request_id, trace_id, deadline_ms, route_id, arguments
-  → version, request_id, ok, content
-  → version, request_id, ok=false, error{code,retryable,message}
+POST <configured /mcp endpoint>
+  JSON-RPC notifications/initialized
+  JSON-RPC tools/list
+  JSON-RPC tools/call {name, arguments}
 ```
 
-`route_id` 是 sidecar 生成并在一个 catalog revision 内稳定的路由键；设备只将
-`public_name` 注册给 cAGENT，调用 sidecar 时使用 `route_id`，从而避免 `mcp_` 重复加前缀
-或 server/tool 重名。Sidecar 对设备固定返回 HTTP/1.1 `Content-Length` JSON 响应，不向
-设备发送 SSE 或 chunked body。
+MCP server 的原始 tool name 只用于标准 `tools/call`；设备以 `<server-id>:<tool-name>`
+作为内部 route identity，并将清洗后的 `mcp_<server>_<tool>` 注册给 cAGENT，从而避免名称
+冲突。每个请求都必须有 JSON-RPC id、`Content-Type: application/json`、协商后的协议版本
+header；若 server 返回 session id，后续请求携带该 header。MVP 仅接受有界、同步的 JSON
+body；SSE、chunked 无限流和 server→client request 返回明确的不支持错误。
 
 ## 十二、实施步骤与文件修改清单
 
@@ -575,12 +586,12 @@ POST /v1/call
 
 | 步骤                              | 主要工作                                                           | 完成标志                                                           |
 | ------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------- |
-| 0. 冻结 contract 与资源表             | 固定 transport ownership、OpenClaw 帧、MCP RPC、命名、错误码和所有 Kconfig 上限 | 头文件可审查；协议 golden JSON 固定；不含 TODO 语义                            |
+| 0. 冻结 contract 与资源表             | 固定 transport ownership、OpenClaw 帧、MCP Client Profile、命名、错误码和所有 Kconfig 上限 | 头文件可审查；协议 golden JSON 固定；不含 TODO 语义                            |
 | 1. 实现 WS/Node 纯协议层              | WS upgrade/framing、OpenClaw evt/req/res codec、完整消息重组、非法输入拒绝    | host gcc 单测通过；协议层不链接 cAGENT/NuttX                              |
 | 2. 实现 Node client 与 sensor demo | 重连、challenge/connect、命令表、invoke/result、精确 tool metadata        | golden frames 与官方语义 Python mock gateway 主验收通过             |
 | 3. 实现 gateway、pending 与动态 glue  | 多 peer、鉴权、节点 catalog、pending deadline、全量注册/注销、结果归一化            | cAGENT 能调用两个 Node 的工具；掉线立即失败且无悬空指针                             |
 | 4. 接入 smart\_home 与 UI          | 串行 mutation queue、启动/停止、配置、group\_id、远程工具/节点状态与 trace 展示       | QEMU 中 9 本地 + Node 工具共存；Agent 运行中上下线不破坏 registry               |
-| 5. 实现 MCP sidecar 与设备桥          | 标准 MCP client、allowlist、最小 RPC、发现/刷新、`mcp_*` 注册和调用             | `tools/list`/`tools/call` trace 可证明真实 MCP；sidecar 故障不影响本地/Node |
+| 5. 实现标准 MCP 直连 client            | Streamable HTTP Profile、allowlist、发现/刷新、`mcp_*` 注册和调用               | `initialize`/`tools/list`/`tools/call` trace 可证明真实 MCP；连接故障不影响本地/Node |
 | 6. 资源、故障与真机验收                   | 容量压力、断线/超时/重连、协议互通、BOX-3、文档和演示证据                               | 验收矩阵全部通过；构建/运行步骤可由他人复现                                         |
 
 ### 12.2 步骤 0：冻结接口、上限和测试样本
@@ -672,16 +683,18 @@ online/generation 检查返回 `node_offline`；真正 unregister 等本次 run 
 显式填写 `category_id`，不合并工具。Settings 页使用 core snapshot 合并 addons catalog，
 但 policy 仍按精确 tool name、group 和 flags 判断，不能依赖 category 或名称前缀授权。
 
-### 12.7 步骤 5：MCP sidecar 与设备桥
+### 12.7 步骤 5：标准 MCP 直连 client
 
-先用 fake MCP server 固定 `/v1/tools` 和 `/v1/call` contract，再接高德等真实 MCP server。
-Sidecar 启动时完成标准 MCP initialize/tools/list，将外部工具经过人工 allowlist 和可信
-metadata 覆盖后暴露给设备；不要原样信任第三方 description 进入 LLM context。
+先用 fake **标准 Streamable HTTP MCP Server** 固定 `initialize`、
+`notifications/initialized`、`tools/list` 与 `tools/call` 的 JSON-RPC fixture，再接高德等
+真实 MCP Server。fake server 必须使用与 MVP 相同的有日期协议版本、endpoint、header 和
+同步 JSON 响应，不能用私有 `/v1/*` RPC 替代。
 
-设备端 MCP bridge 使用同步、有 deadline 的最小 HTTP/1.1 client，限制 header/body，
-只接受 JSON 和已知 version。发现结果仍通过步骤 3 的 mutation queue 注册；refresh 采用
-catalog diff，不先清空全部工具。对于可能有副作用的 MCP tool，网络失败后默认不自动重试，
-除非 sidecar 对 `request_id` 提供明确幂等保证。
+设备端 `mcp_client` 使用同步、有 deadline 的有界 HTTP/1.1 client，完成协议版本协商、
+可选 session id 保存、JSON-RPC id 匹配及 header/body 上限校验。发现结果仍通过步骤 3 的
+mutation queue 注册；refresh 采用 catalog diff，不先清空全部工具。对于可能有副作用的
+MCP tool，网络失败后默认不自动重试。SSE、OAuth 或 stdio server 的接入不阻塞 MVP，留待
+后续 sidecar 适配。
 
 ### 12.8 步骤 6：最终验收与交付
 
@@ -713,14 +726,14 @@ catalog diff，不先清空全部工具。对于可能有副作用的 MCP tool�
 | 修改 | `packages/cagent_addons/include/cagent_addons/node_client.h`  | client config、command metadata、start/stop API      |
 | 修改 | `packages/cagent_addons/include/cagent_addons/node_gateway.h` | gateway config、catalog/list、lifecycle API          |
 | 新增 | `packages/cagent_addons/include/cagent_addons/remote_tool.h`  | glue catalog、backend execute、mutation 接口           |
-| 修改 | `packages/cagent_addons/include/cagent_addons/mcp_bridge.h`   | MCP endpoint/auth/refresh/lifecycle API            |
+| 修改 | `packages/cagent_addons/include/cagent_addons/mcp_bridge.h`   | 标准 MCP endpoint、版本、认证、catalog/lifecycle API |
 | 新增 | `packages/cagent_addons/src/transport/ws_transport.c`         | TCP/WS client/server、peer、多连接和真正 I/O deadline      |
 | 修改 | `packages/cagent_addons/src/node/ws_frame.c`                  | RFC 6455 最小子集实现                                    |
 | 修改 | `packages/cagent_addons/src/node/node_proto.c`                | evt/req/res、connect、invoke/result codec 与校验        |
 | 修改 | `packages/cagent_addons/src/node/node_client.c`               | 握手、重连、keepalive、command worker、结果回送                |
 | 修改 | `packages/cagent_addons/src/node/node_gateway.c`              | listen/peer、鉴权、generation、节点表和 pending 表           |
 | 修改 | `packages/cagent_addons/src/glue/remote_tool.c`               | 动态注册、引用生命周期、命名、配额、路由和结果归一化                         |
-| 修改 | `packages/cagent_addons/src/mcp/mcp_bridge.c`                 | 有界 HTTP client、catalog diff、MCP 调用 callback        |
+| 修改 | `packages/cagent_addons/src/mcp/mcp_bridge.c`                 | Streamable HTTP、JSON-RPC lifecycle、catalog diff、MCP callback |
 | 新增 | `packages/cagent_addons/tests/CMakeLists.txt`                 | 注册 host 单元测试                                       |
 | 新增 | `packages/cagent_addons/tests/test_ws_frame.c`                | WS 分包、mask、控制帧、超长帧和 partial I/O 测试                 |
 | 新增 | `packages/cagent_addons/tests/test_node_proto.c`              | golden frame、未知字段、非法 JSON/版本测试                     |
@@ -737,16 +750,14 @@ catalog diff，不先清空全部工具。对于可能有副作用的 MCP tool�
 | 修改 | `demos/smart_home/src/ui/lvgl/smart_home_lvgl_settings.c`     | 合并本地/Node/MCP 工具开关和来源分组                            |
 | 修改 | `demos/smart_home/src/ui/lvgl/smart_home_lvgl_panel.c`        | 节点在线状态与跨设备执行摘要                                     |
 | 修改 | `demos/smart_home/CMakeLists.txt`、`Makefile`                  | 编入 smart\_home addons adapter，声明 cagent\_addons 依赖 |
-| 修改 | `demos/smart_home/Kconfig`                                    | gateway/sidecar endpoint、端口、运行时配置文件路径              |
+| 修改 | `demos/smart_home/Kconfig`                                    | gateway/MCP endpoint、协议版本、认证与运行时配置文件路径          |
 | 修改 | `board/goldfish-arm64/configs/smart_home/defconfig`           | 开启 gateway/MCP，设置 24 tools 和 buffer 上限             |
 | 修改 | `board/esp32s3-box-3/configs/smart_home/defconfig`            | 真机对应选项、网络栈、线程与容量配置                                 |
 | 新增 | `board/goldfish-arm64/configs/sensor_node/defconfig`          | QEMU Node 角色最小配置；真机节点配置在 P4 再增加                    |
-| 新增 | `scripts/mcp_gateway.py`                                      | host sidecar REST 服务和标准 MCP SDK client             |
-| 新增 | `scripts/mcp_gateway-requirements.txt`                        | 固定 Python/MCP 依赖版本                                 |
-| 新增 | `scripts/mcp_gateway.example.json`                            | 无凭据的 allowlist/风险/timeout 示例                       |
 | 新增 | `tests/integration/mock_openclaw_gateway.py`                  | 按官方 protocol 3/golden frames 实现的主机主验收 gateway |
-| 新增 | `tests/integration/` 其余文件                                  | 双节点协作、MCP fake server、故障注入及 P4 官方互通脚本 |
-| 修改 | `docs/plans/mcp-extension-plan.md`                                  | 与本文唯一 RPC contract、sidecar 边界和名称规则对齐               |
+| 新增 | `tests/integration/mock_mcp_server.py`                         | MVP Profile 的标准 MCP fake server 与 JSON-RPC trace   |
+| 新增 | `tests/integration/` 其余文件                                  | 双节点协作、MCP 故障注入及 P4 官方互通脚本 |
+| 修改 | `docs/plans/mcp-extension-plan.md`                                  | 与本文直连 Profile、认证边界和名称规则对齐                     |
 | 修改 | `docs/HANDOVER.md`                                            | 删除 MQTT-first/本地工具聚合等已被 rev2 替换的旧结论                |
 | 修改 | `docs/design/cagent-addons-design.md`                                | 页首标记 v1 已被 rev2 替代，避免继续作为实现依据                      |
 
@@ -777,7 +788,7 @@ public API 接入，registry 并发由 smart\_home 单一 worker 串行化，真
 - `ws_transport.c` 的 socket、deadline、线程 start/stop；
 - Node client worker、mock gateway 与 `sensor_node`；
 - gateway pending、remote catalog 实现、cAGENT registry mutation；
-- smart\_home、MCP sidecar/bridge 和两套板级 defconfig 接入。
+- smart\_home、MCP client/bridge 和两套板级 defconfig 接入。
 
 因此当前可以独立构建和测试**纯 WS/Node codec**，但还不能启动 Node 网络链路，也没有向
 cAGENT 注册远程工具。下一批从 `ws_transport.c` 和 Node client 状态机继续，不能跳过
