@@ -454,18 +454,27 @@ typedef struct {
     ov_tls_ctx_t *tls;  /* NULL = 明文 */
 } smh_conn_t;
 
-/* 把绝对 deadline 转为相对超时秒数（ov_tls_* 需要相对值） */
-static uint32_t smh_timeout_sec(uint64_t deadline_ms)
+/* 把绝对 deadline 转为相对超时（毫秒，ov_tls_read/write 用） */
+static uint32_t smh_timeout_ms(uint64_t deadline_ms)
 {
     uint64_t now = monotonic_ms();
 
     if (!deadline_ms) {
-        return 30u;
+        return 30000u;
     }
     if (deadline_ms <= now) {
-        return 1u;
+        return 100u;
     }
-    return (uint32_t)((deadline_ms - now) / 1000u) + 1u;
+    if (deadline_ms - now > UINT32_MAX) {
+        return UINT32_MAX;
+    }
+    return (uint32_t)(deadline_ms - now);
+}
+
+/* 把绝对 deadline 转为相对超时秒数（ov_tls_connect 用） */
+static uint32_t smh_timeout_sec(uint64_t deadline_ms)
+{
+    return smh_timeout_ms(deadline_ms) / 1000u + 1u;
 }
 
 /* 建立连接：is_tls 走 cAGENT ov_tls_connect，否则走 connect_socket */
@@ -505,7 +514,7 @@ static ssize_t smh_conn_read_once(smh_conn_t *conn, void *buffer, size_t length,
                                   uint64_t deadline_ms)
 {
     if (conn->tls) {
-        uint32_t timeout = smh_timeout_sec(deadline_ms);
+        uint32_t timeout = smh_timeout_ms(deadline_ms);
 
         return ov_tls_read(conn->tls, buffer, length, timeout);
     }
@@ -517,7 +526,7 @@ static ssize_t smh_conn_write_once(smh_conn_t *conn, const void *buffer,
                                    size_t length, uint64_t deadline_ms)
 {
     if (conn->tls) {
-        uint32_t timeout = smh_timeout_sec(deadline_ms);
+        uint32_t timeout = smh_timeout_ms(deadline_ms);
 
         return ov_tls_write(conn->tls, buffer, length, timeout);
     }
