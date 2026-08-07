@@ -12,6 +12,10 @@ if(CONFIG_SMART_HOME_DEMO)
     src/tools/smart_home_tools.c
     src/ui/smart_home_ui.c
   )
+
+  if(CONFIG_SMART_HOME_DEMO_TRANSPORT_GATEWAY)
+    list(APPEND SMART_HOME_SRCS src/transport/smart_home_transport_gateway.c)
+  endif()
   set(SMART_HOME_DEPS cagent)
 
   if(CONFIG_SMART_HOME_NODE_GATEWAY OR CONFIG_SMART_HOME_MCP_BRIDGE)

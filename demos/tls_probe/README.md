@@ -17,7 +17,10 @@ DNS -> TCP connect -> TLS 1.2 handshake
 ln -sfnT ../../openvela_smarthome/demos/tls_probe packages/demos/tls_probe
 ```
 
-在 BOX-3 配置中启用 `CONFIG_TLS_PROBE=y`，然后重新生成配置并编译。
+Goldfish 或其他启用 `CAGENT_RUNTIME_OPENVELA_TLS` 的配置可以启用
+`CONFIG_TLS_PROBE=y`。BOX-3 smart_home MVP 使用 LAN HTTP gateway，不能启用
+此 probe，因为它会重新选择 cAGENT apps mbedTLS；BOX-3 的 HTTPS 连通性测试
+应在 gateway 主机上进行。
 
 ## NSH 用法
 

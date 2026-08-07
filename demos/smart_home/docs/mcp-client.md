@@ -8,6 +8,9 @@
 > `initialize`、`notifications/initialized`、`tools/list` 与 `tools/call`；不是私有
 > `/v1/*` 协议，也不需要 sidecar。
 
+> BOX-3 smart_home MVP 例外：设备到 LAN gateway 使用 `scheme: "http"`，gateway
+> 再连接真实 MCP HTTPS server。Goldfish 仍可使用下面的 `https` 直连配置。
+
 ## 1. 启用与配置
 
 Goldfish smart_home defconfig 需要开启（`SMART_HOME_MCP_BRIDGE` 会 select
@@ -132,3 +135,22 @@ fake server 返回确定性文本，便于录制演示证据。
 
 完整的协议、内存上限与安全边界见
 [`docs/plans/mcp-extension-plan.md`](../../../docs/plans/mcp-extension-plan.md)。
+# BOX-3 Gateway 模式
+
+BOX-3 的 MVP 不在设备端建立 HTTPS。将 `mcp_bridge.json` 的 endpoint 指向局域网
+网关，例如：
+
+```json
+{
+  "scheme": "http",
+  "host": "192.168.241.151",
+  "port": 18801,
+  "path": "/mcp"
+}
+```
+
+网关负责连接真实标准 MCP HTTPS 服务。设备端仍然发送标准 MCP Streamable HTTP
+JSON-RPC，请求内容不变，只是设备到网关这一跳使用明文 HTTP。网关响应必须带
+`Content-Length`，不要把上游 chunked 响应直接转发给 BOX-3。
+
+Goldfish 可继续使用原有 `scheme: "https"` 配置和 cAGENT apps mbedTLS。

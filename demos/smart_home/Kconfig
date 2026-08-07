@@ -4,11 +4,62 @@ config SMART_HOME_DEMO
     select CAGENT_PROFILE_REACT_DEFAULTS
     select CAGENT_MODEL_OPENAI
     select CAGENT_RUNTIME_OPENVELA_DEFAULTS
-    select CAGENT_RUNTIME_OPENVELA_TLS
     default n
     help
       Smart home cAGENT demo skeleton with separated agent, tool, skill,
       device and console UI modules.
+
+if SMART_HOME_DEMO
+
+choice SMART_HOME_DEMO_TRANSPORT
+    prompt "Smart home network transport"
+    default SMART_HOME_DEMO_TRANSPORT_OPENVELA_TLS
+    help
+      Select the HTTP transport used by the LLM and direct MCP client.
+      BOX-3 uses a LAN HTTP gateway in the MVP so the firmware does not
+      compile a second full mbedTLS implementation beside the ESP Wi-Fi
+      crypto subset.
+
+config SMART_HOME_DEMO_TRANSPORT_OPENVELA_TLS
+    bool "OpenVela mbedTLS HTTPS"
+    select CAGENT_RUNTIME_OPENVELA_TLS
+    help
+      Use cAGENT's apps/crypto/mbedtls runtime. This is the Goldfish and
+      non-ESP reference path.
+
+config SMART_HOME_DEMO_TRANSPORT_GATEWAY
+    bool "LAN HTTP gateway"
+    help
+      Use ordinary HTTP to a trusted LAN gateway. The gateway terminates
+      cloud HTTPS and may proxy the standard MCP endpoint. No apps mbedTLS
+      is selected in the device firmware.
+
+config SMART_HOME_DEMO_TRANSPORT_BOX3_HTTPS
+    bool "ESP32-S3 HTTPS (reserved)"
+    depends on ESP32S3_WIFI
+    help
+      Reserved for the future board adapter that builds the complete ESP
+      TLS client source set. Do not select this option for the current MVP.
+
+endchoice
+
+config SMART_HOME_TRANSPORT_GATEWAY_HOST
+    string "LAN HTTP gateway host"
+    default "10.0.2.2"
+    depends on SMART_HOME_DEMO_TRANSPORT_GATEWAY
+
+config SMART_HOME_TRANSPORT_GATEWAY_PORT
+    int "LAN HTTP gateway port"
+    default 18801
+    range 1 65535
+    depends on SMART_HOME_DEMO_TRANSPORT_GATEWAY
+
+config SMART_HOME_TRANSPORT_GATEWAY_PATH
+    string "LAN HTTP gateway path prefix"
+    default "/v1/chat/completions"
+    depends on SMART_HOME_DEMO_TRANSPORT_GATEWAY
+
+endif
 
 if SMART_HOME_DEMO
 

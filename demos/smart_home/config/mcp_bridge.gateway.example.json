@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "mcp_bridge": {
+    "scheme": "http",
+    "host": "192.168.241.151",
+    "port": 18801,
+    "path": "/mcp",
+    "server_id": "caiyun",
+    "authorization": "",
+    "headers": {},
+    "tools": [
+      {
+        "name": "get_realtime_weather",
+        "risk": "read_only",
+        "timeout_ms": 10000
+      },
+      {
+        "name": "get_weekly_forecast",
+        "risk": "read_only",
+        "timeout_ms": 10000
+      }
+    ]
+  }
+}
