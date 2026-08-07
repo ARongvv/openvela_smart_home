@@ -53,6 +53,12 @@ int smart_home_lvgl_style_init(void)
     g_style.font_14 = load_font(14);
     g_style.font_16 = load_font(16);
     g_style.font_20 = load_font(20);
+    printf("[smart_home_lvgl] font path=%s font12=%p font14=%p font16=%p font20=%p\n",
+           SMART_HOME_FONT_NORMAL,
+           g_style.font_12,
+           g_style.font_14,
+           g_style.font_16,
+           g_style.font_20);
     return 0;
 }
 
