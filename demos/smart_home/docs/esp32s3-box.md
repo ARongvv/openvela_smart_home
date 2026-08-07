@@ -345,7 +345,7 @@ esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
 ```bash
 cd openvela
 
-# 生成 LittleFS 镜像（仅 Markdown skills）
+# 生成 LittleFS 镜像（默认含字体、图标、技能和 MCP endpoint 配置）
 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 
 # 烧录资源分区
@@ -353,10 +353,10 @@ esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
   write-flash 0xe00000 out/box3_littlefs_data/data_lfs.bin
 ```
 
-如需同时放入 PNG 图标：
+真机需要 MCP/Node 凭据时显式加入 `secrets.json`：
 
 ```bash
-WITH_ICONS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
+WITH_SECRETS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 ```
 
 **烧录顺序**：固件 `0x0` -> 资源 `0xe00000`。
@@ -598,30 +598,22 @@ mount point = /data
 
 ```text
 /res/skills/*.md
-/res/icons/*.png   可选
+/res/icons/*.png
+/res/fonts/MiSans-Normal.ttf
+/smart_home/mcp_bridge.json
 ```
 
-生成只包含 Markdown Skills 的 1MB LittleFS 镜像：
+生成包含资源和 MCP endpoint 配置的 1MB LittleFS 镜像：
 
 ```bash
 cd openvela
 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 ```
 
-如需同时放入图标：
+如需加入 `secrets.json`（仅真机联调时使用）：
 
 ```bash
-WITH_ICONS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
-```
-
-如需同时放入子集字体（图标 + 字体 + skills ≈ 384KB，仍在 1MB 内）：
-
-```bash
-# 先生成子集字体（仅需执行一次，产出 ~70KB/个）
-bash openvela_smarthome/scripts/subset_font.sh
-
-# 打包含字体的镜像
-WITH_ICONS=1 WITH_FONTS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
+WITH_SECRETS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 ```
 
 `scripts/subset_font.sh` 使用 `pyftsubset` 从 MiSans 中提取 UI 所需的约 400 个字符
@@ -647,10 +639,10 @@ nsh> smart_home "打开客厅灯，亮度35%"
 
 1. 不要执行整片 `erase-flash`，否则固件和资源都会被擦掉。
 2. `DATA_OFFSET/DATA_SIZE` 必须与最终固件和 OTA 规划不重叠。
-3. 字体已通过 `scripts/subset_font.sh` 子集化（MiSans 15MB → ~144KB），可放入 1MB 资源分区。运行 `scripts/subset_font.sh` 生成子集后，用 `WITH_FONTS=1` 打包。
+3. 脚本优先打包 `scripts/subset_font.sh` 生成的子集字体（MiSans 15MB → ~144KB），并默认加入镜像；若子集字体缺失会回退到完整字体并发出警告。
 4. 如果 LittleFS 镜像参数与 NuttX 配置不匹配，挂载失败时通用 bring-up 可能触发 `forceformat`，把预置镜像格式化为空文件系统。
 
-在该闭环验证通过前，不扩大资源分区，也不加入字体资源。
+在该闭环验证通过前，不扩大资源分区。
 
 ## 11. Console 最小闭环
 

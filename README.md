@@ -227,8 +227,11 @@ cd nuttx
 make flash ESPTOOL_PORT=/dev/ttyACM0 ESPTOOL_BAUD=921600
 cd ..
 
-# 制作并烧录数据分区（含字体、图标、技能文件）
-WITH_ICONS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
+# 制作并烧录数据分区（默认含子集字体、图标、技能和 MCP endpoint 配置）
+bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
+
+# 真机 MCP/Node 联调时显式加入 secrets.json
+WITH_SECRETS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
 esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
   write-flash 0xe00000 out/box3_littlefs_data/data_lfs.bin
 ```

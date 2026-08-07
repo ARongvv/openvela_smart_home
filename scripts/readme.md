@@ -17,6 +17,39 @@ ESP32-S3-BOX-3 同时需要两套 mbedTLS：
 | `fix_box3_mbedtls_header_priority.sh` | 1/3 头文件优先级 | `apps/crypto/mbedtls/Make.defs` |
 | `fix_box3_mbedtls_disable_ccm.sh` | 2/3 禁用 CCM 密码算法 | ESP HAL `mbedtls_config.h` |
 | `fix_box3_spinlock_initializer.sh` | 3/3 spinlock 初始化 | ESP HAL `clk_ctrl_os.c` |
+| `make_box3_littlefs_data_image.sh` | 生成 LittleFS 数据镜像 | `/data/res` 和 `/data/smart_home` |
+
+## LittleFS 数据镜像
+
+`make_box3_littlefs_data_image.sh` 默认打包：
+
+```text
+/data/res/skills/*.md
+/data/res/icons/*.png
+/data/res/fonts/MiSans-Normal.ttf  # 优先使用 subset 字体
+/data/smart_home/mcp_bridge.json
+```
+
+敏感的 `secrets.json` 默认不写入镜像。真机需要 MCP/Node 凭据时显式执行：
+
+```bash
+WITH_SECRETS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
+```
+
+也可以从项目目录外指定密钥文件：
+
+```bash
+WITH_SECRETS=1 \
+SECRETS_FILE=/path/to/secrets.json \
+bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
+```
+
+生成后烧录到 BOX-3 的数据分区：
+
+```bash
+esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
+  write-flash 0xE00000 out/box3_littlefs_data/data_lfs.bin
+```
 
 ## 使用方法
 
