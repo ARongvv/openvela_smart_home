@@ -1,0 +1,3 @@
+ifneq ($(CONFIG_BOX3_LCD_TEST),)
+CONFIGURED_APPS += $(APPDIR)/packages/demos/box3_lcd_test
+endif

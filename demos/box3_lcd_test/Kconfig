@@ -1,0 +1,26 @@
+config BOX3_LCD_TEST
+    bool "BOX-3 LCD display test demo"
+    default n
+    help
+      Minimal standalone demo to verify the ESP32-S3-BOX-3 LCD/backlight/
+      color and (optionally) touchscreen without depending on smart_home,
+      cAGENT, LLM or network. See docs/design/box3-lcd-test-plan.md.
+
+if BOX3_LCD_TEST
+
+config BOX3_LCD_TEST_STACKSIZE
+    int "LCD test task stack size"
+    default 8192
+
+config BOX3_LCD_TEST_PRIORITY
+    int "LCD test task priority"
+    default 100
+
+config BOX3_LCD_TEST_TOUCH
+    bool "Enable touch coordinate echo"
+    default n
+    help
+      Display the current touch point coordinates on screen. Verifies the
+      GT911 touchscreen independently from the color blocks.
+
+endif
