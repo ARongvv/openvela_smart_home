@@ -174,11 +174,13 @@ static const struct ili9342c_config_data g_lcd_config[] =
     }
   },
   {
-    /* Memory access contorl, MX=MY=0, MV=1, ML=0, BGR=1, MH=0 */
+    /* Memory access contorl, MX=MY=0, MV=1, ML=0, BGR=0, MH=0 */
+    /* 0x20 = RGB 顺序（对齐 LVGL RGB 输出）；上游 esp32s3-box 同值。
+     * 原 0x28(BGR=1) 导致 LVGL RGB 被面板按 BGR 解读 → 红蓝互换。 */
 
     ILI9341_MEMORY_ACCESS_CONTROL, 1,
     {
-      0x28
+      0x20
     }
   },
   {
