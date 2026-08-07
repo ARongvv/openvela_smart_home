@@ -1,7 +1,6 @@
 config TLS_PROBE
     bool "Standalone TLS connectivity probe"
     default n
-    depends on !SMART_HOME_DEMO || SMART_HOME_DEMO_TRANSPORT_OPENVELA_TLS
     select CAGENT
     select CAGENT_RUNTIME_OPENVELA_DEFAULTS
     select CAGENT_RUNTIME_OPENVELA_TLS

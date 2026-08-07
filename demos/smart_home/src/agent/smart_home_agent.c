@@ -11,9 +11,6 @@
 #include "../skills/smart_home_skills.h"
 #include "../tools/smart_home_tools.h"
 #include "../ui/smart_home_ui.h"
-#ifdef CONFIG_SMART_HOME_DEMO_TRANSPORT_GATEWAY
-#include "../transport/smart_home_transport.h"
-#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -143,7 +140,6 @@ static void smart_home_model_config_default(smart_home_model_config_t *config)
 
 int smart_home_agent_app_init(smart_home_agent_app_t *app)
 {
-    agent_config_t agent_config;
     agent_model_openai_config_t model_config;
     agent_model_t *model;
     int ret;
@@ -167,14 +163,7 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
     app->agent_mutex_initialized = 1;
 #endif
 
-    agent_config = agent_config_default();
-    agent_config.name = "smart_home_agent";
-    agent_config.system_prompt = g_system_prompt;
-#ifdef CONFIG_SMART_HOME_DEMO_TRANSPORT_GATEWAY
-    agent_config.runtime.http_post = smart_home_gateway_http_post;
-    agent_config.runtime.user_data = NULL;
-#endif
-    app->agent = agent_create(&agent_config);
+    app->agent = agent_create_simple("smart_home_agent", g_system_prompt);
     if (!app->agent) {
         app->system_status.agent_status = AGENT_ERROR_NOMEM;
         smart_home_status_error(app, "Agent create", AGENT_ERROR_NOMEM);

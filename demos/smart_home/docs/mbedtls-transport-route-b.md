@@ -73,8 +73,8 @@ agent_config_t cfg = agent_config_default();
 
 cfg.name = "smart_home_agent";
 cfg.system_prompt = g_system_prompt;
-    cfg.runtime.http_post = smart_home_gateway_http_post;
-    cfg.runtime.user_data = NULL;
+cfg.runtime.http_post = smart_home_transport_http_post;
+cfg.runtime.user_data = &app->transport;
 
 app->agent = agent_create(&cfg);
 ```
@@ -83,11 +83,6 @@ app->agent = agent_create(&cfg);
 `agent_config_t` 并注入 `http_post`。
 
 ## 4. 总体实现分阶段
-
-> 当前实施状态：阶段 0/1 已开始落地。BOX-3 MVP 选择 LAN HTTP gateway，
-> 不选择 `CAGENT_RUNTIME_OPENVELA_TLS`，也不在设备端运行完整 HTTPS；Goldfish
-> 继续使用 cAGENT apps mbedTLS。ESP HAL 中随 Wi-Fi 编译的 mbedTLS 仍只服务
-> Wi-Fi/WPA 加密路径，不被 smart_home 业务直接调用。
 
 ### 阶段 0：配置拆分
 
@@ -179,7 +174,9 @@ typedef struct {
     uint32_t timeout_ms;
 } smart_home_transport_t;
 
-int smart_home_gateway_http_post(const agent_http_request_t *request,
+void smart_home_transport_init(smart_home_transport_t *transport);
+
+int smart_home_transport_http_post(const agent_http_request_t *request,
                                    agent_http_response_t *response,
                                    void *user_data);
 ```
@@ -212,10 +209,6 @@ Content-Length: ...
 网关收到后负责 HTTPS 转发。这样 provider 不需要知道网关存在，工具调用 JSON
 解析也不受影响。
 
-MCP bridge 在 BOX-3 上也必须使用 `scheme: "http"` 指向网关；网关再转发到标准
-MCP HTTPS server。设备端 HTTP MVP 要求网关返回 `Content-Length`，不在低资源设备
-上解析上游 chunked response。
-
 #### 1.3 网关 transport 行为
 
 `smart_home_transport_gateway.c` 使用 NuttX socket 实现普通 HTTP/1.1：
@@ -238,16 +231,6 @@ MCP HTTPS server。设备端 HTTP MVP 要求网关返回 `Content-Length`，不�
 | 解析 HTTP 状态失败 | `AGENT_ERROR_PARSE` |
 
 #### 1.4 网关服务约定
-
-仓库提供了一个标准库实现的最小网关：
-
-```bash
-SMART_HOME_GATEWAY_MCP_UPSTREAM=https://mcp-weather.caiyunapp.com/mcp \\
-python3 tools/lan_gateway.py --host 0.0.0.0 --port 18801
-```
-
-`SMART_HOME_GATEWAY_ALLOW_HOSTS` 可用逗号分隔的 host 覆盖默认白名单。网关不保存
-设备密钥，LLM 的 `Authorization` 和 MCP 的附加 header 只在转发请求中使用。
 
 PC 侧网关建议先用 Python/FastAPI 或 Node.js 实现，接口保持非常薄：
 
@@ -465,17 +448,14 @@ smart_home
 
 ## 8. 阶段 2：BOX-3 直连 HTTPS transport
 
-HTTP 网关跑通后，再实现。当前 `Wireless.mk` 只编译 ESP Wi-Fi/WPA 所需的 mbedTLS
-加密子集，未提供完整 HTTPS 客户端所需的 TLS/X.509 source set；因此不能把当前
-ESP HAL mbedTLS 当作现成的 HTTPS transport：
+HTTP 网关跑通后，再实现：
 
 ```text
 src/transport/smart_home_transport_box3_https.c
 ```
 
 目标是不启用 apps 侧 `CONFIG_CRYPTO_MBEDTLS`，而是复用 ESP32-S3 Wi-Fi/HAL
-已经需要的 TLS/crypto 能力。该目标需要先补齐并验证 `ssl_tls.c`、`ssl_msg.c`、
-X.509 等源码，以及板级 BIO、SNI、证书和超时适配。
+已经需要的 TLS/crypto 能力。
 
 这个阶段要先确认可用 API 形态：
 

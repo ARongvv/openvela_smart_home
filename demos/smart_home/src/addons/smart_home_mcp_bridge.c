@@ -31,11 +31,8 @@
 #include "cagent_addons/mcp_bridge.h"
 #include "cagent_addons/remote_tool.h"
 
-/* Goldfish reference builds reuse cAGENT's apps-mbedTLS connection wrapper.
- * BOX-3 gateway builds intentionally compile no apps mbedTLS references. */
-#ifdef CONFIG_SMART_HOME_DEMO_TRANSPORT_OPENVELA_TLS
+/* 复用 cAGENT 的 mbedTLS TLS 连接封装（ov_tls_connect/read/write/free） */
 #include "runtime_openvela.h"
-#endif
 
 #ifndef CONFIG_SMART_HOME_MCP_BRIDGE_CONFIG_PATH
 #ifdef CONFIG_SMART_HOME_MCP_PROBE_CONFIG_PATH
@@ -523,14 +520,11 @@ static int set_nonblocking(int fd)
 static int connect_socket(const char *host, uint16_t port, uint64_t deadline_ms);
 
 typedef struct {
-    int fd;             /* Underlying socket, also used for plain HTTP. */
-#ifdef CONFIG_SMART_HOME_DEMO_TRANSPORT_OPENVELA_TLS
-    ov_tls_ctx_t *tls;  /* NULL = plain HTTP */
-#endif
+    int fd;             /* 底层 socket（TLS 时为握手后的 fd） */
+    ov_tls_ctx_t *tls;  /* NULL = 明文 */
 } smh_conn_t;
 
 /* 把绝对 deadline 转为相对超时（毫秒，ov_tls_read/write 用） */
-#ifdef CONFIG_SMART_HOME_DEMO_TRANSPORT_OPENVELA_TLS
 static uint32_t smh_timeout_ms(uint64_t deadline_ms)
 {
     uint64_t now = monotonic_ms();
@@ -546,17 +540,14 @@ static uint32_t smh_timeout_ms(uint64_t deadline_ms)
     }
     return (uint32_t)(deadline_ms - now);
 }
-#endif
 
-/* 建立连接：Goldfish is_tls 走 cAGENT TLS；gateway build only accepts HTTP。 */
+/* 建立连接：is_tls 走 cAGENT ov_tls_connect，否则走 connect_socket */
 static int smh_conn_open(smh_conn_t *conn,
                          const caddons_http_request_t *request,
                          uint64_t deadline_ms)
 {
-#ifdef CONFIG_SMART_HOME_DEMO_TRANSPORT_OPENVELA_TLS
     char port_text[8];
     int rc;
-#endif
 
     memset(conn, 0, sizeof(*conn));
     conn->fd = -1;
@@ -570,7 +561,6 @@ static int smh_conn_open(smh_conn_t *conn,
         return conn->fd >= 0 ? CADDONS_OK : CADDONS_ERR_NETWORK;
     }
 
-#ifdef CONFIG_SMART_HOME_DEMO_TRANSPORT_OPENVELA_TLS
     conn->tls = ov_tls_create();
     if (!conn->tls) {
         return CADDONS_ERR_NOMEM;
@@ -587,24 +577,17 @@ static int smh_conn_open(smh_conn_t *conn,
     }
     conn->fd = ov_tls_get_fd(conn->tls);
     return CADDONS_OK;
-#else
-    return CADDONS_ERR_UNSUPPORTED;
-#endif
 }
 
 /* 单次读：TLS 走 cAGENT ov_tls_read，明文走 recv */
 static ssize_t smh_conn_read_once(smh_conn_t *conn, void *buffer, size_t length,
                                   uint64_t deadline_ms)
 {
-#ifdef CONFIG_SMART_HOME_DEMO_TRANSPORT_OPENVELA_TLS
     if (conn->tls) {
         uint32_t timeout = smh_timeout_ms(deadline_ms);
 
         return ov_tls_read(conn->tls, buffer, length, timeout);
     }
-#else
-    (void)deadline_ms;
-#endif
     return recv(conn->fd, buffer, length, 0);
 }
 
@@ -612,21 +595,16 @@ static ssize_t smh_conn_read_once(smh_conn_t *conn, void *buffer, size_t length,
 static ssize_t smh_conn_write_once(smh_conn_t *conn, const void *buffer,
                                    size_t length, uint64_t deadline_ms)
 {
-#ifdef CONFIG_SMART_HOME_DEMO_TRANSPORT_OPENVELA_TLS
     if (conn->tls) {
         uint32_t timeout = smh_timeout_ms(deadline_ms);
 
         return ov_tls_write(conn->tls, buffer, length, timeout);
     }
-#else
-    (void)deadline_ms;
-#endif
     return send(conn->fd, buffer, length, MSG_NOSIGNAL);
 }
 
 static void smh_conn_close(smh_conn_t *conn)
 {
-#ifdef CONFIG_SMART_HOME_DEMO_TRANSPORT_OPENVELA_TLS
     if (conn->tls) {
         ov_tls_ctx_free(conn->tls);
         free(conn->tls);
@@ -635,7 +613,6 @@ static void smh_conn_close(smh_conn_t *conn)
          * the TLS socket. Do not close the stale descriptor a second time. */
         conn->fd = -1;
     }
-#endif
     if (conn->fd >= 0) {
         close(conn->fd);
         conn->fd = -1;
