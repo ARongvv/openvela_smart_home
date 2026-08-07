@@ -32,3 +32,4 @@ Thumbs.db
 
 demos/sensor_node/living_fan.json
 demos/sensor_node/living_sensor.json
+*.pyc
