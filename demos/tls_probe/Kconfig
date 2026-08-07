@@ -1,0 +1,33 @@
+config TLS_PROBE
+    bool "Standalone TLS connectivity probe"
+    default n
+    select CAGENT
+    select CAGENT_RUNTIME_OPENVELA_DEFAULTS
+    select CAGENT_RUNTIME_OPENVELA_TLS
+    help
+      Build the standalone tls_probe NSH application. It tests DNS, TCP and
+      TLS 1.2 connectivity using the cAGENT openvela runtime. It does not
+      start smart_home, LVGL, MCP, Node gateway or an LLM provider.
+
+if TLS_PROBE
+
+config TLS_PROBE_STACKSIZE
+    int "TLS probe task stack size"
+    default 16384
+    range 8192 65536
+
+config TLS_PROBE_PRIORITY
+    int "TLS probe task priority"
+    default 100
+
+config TLS_PROBE_TIMEOUT_MS
+    int "TLS handshake timeout in ms"
+    default 30000
+    range 1000 120000
+
+config TLS_PROBE_REPEAT
+    int "Default TLS probe repetitions"
+    default 1
+    range 1 10
+
+endif

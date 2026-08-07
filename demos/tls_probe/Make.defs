@@ -1,0 +1,3 @@
+ifneq ($(CONFIG_TLS_PROBE),)
+CONFIGURED_APPS += $(APPDIR)/packages/demos/tls_probe
+endif
