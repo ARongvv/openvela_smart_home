@@ -38,6 +38,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <arpa/inet.h>
 #include <netdb.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -153,17 +154,43 @@ struct ov_tls_ctx {
 
 /* 等待 TLS 底层 fd 可读/可写（poll，带超时）。返回 0 就绪，-1 超时/错误。 */
 static int ov_tls_wait_fd(const ov_tls_ctx_t *ctx, short events,
-                          uint32_t timeout_ms)
+                          uint32_t timeout_ms, const char *phase)
 {
     struct pollfd descriptor;
+    int result;
 
     if (!ctx || ctx->net.fd < 0) {
+        ov_tls_diag("phase=%s wait invalid fd=%d events=0x%x",
+                    phase ? phase : "tls", ctx ? ctx->net.fd : -1,
+                    (unsigned int)events);
         return -1;
     }
     descriptor.fd = ctx->net.fd;
     descriptor.events = events;
     descriptor.revents = 0;
-    return poll(&descriptor, 1, (int)timeout_ms) > 0 ? 0 : -1;
+    result = poll(&descriptor, 1, (int)timeout_ms);
+    if (result == 0) {
+        ov_tls_diag("phase=%s wait timeout fd=%d events=0x%x timeout_ms=%u",
+                    phase ? phase : "tls", descriptor.fd,
+                    (unsigned int)events, timeout_ms);
+        return -1;
+    }
+    if (result < 0) {
+        ov_tls_diag("phase=%s wait poll_failed fd=%d events=0x%x errno=%d",
+                    phase ? phase : "tls", descriptor.fd,
+                    (unsigned int)events, errno);
+        return -1;
+    }
+    ov_tls_diag("phase=%s wait ready fd=%d events=0x%x revents=0x%x",
+                phase ? phase : "tls", descriptor.fd,
+                (unsigned int)events, (unsigned int)descriptor.revents);
+    if (descriptor.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+        ov_tls_diag("phase=%s wait socket_error fd=%d revents=0x%x",
+                    phase ? phase : "tls", descriptor.fd,
+                    (unsigned int)descriptor.revents);
+        return -1;
+    }
+    return 0;
 }
 
 static uint64_t ov_tls_monotonic_ms(void)
@@ -217,14 +244,14 @@ ssize_t ov_tls_read(ov_tls_ctx_t *ctx, void *buffer, size_t length,
             if (timeout_ms == 0u) {
                 continue;
             }
-            if (ov_tls_wait_fd(ctx, POLLIN, timeout_ms) != 0) {
+            if (ov_tls_wait_fd(ctx, POLLIN, timeout_ms, "tls_read") != 0) {
                 errno = ETIMEDOUT;
                 return -1;
             }
             continue;
         }
         if (count == MBEDTLS_ERR_SSL_WANT_WRITE) {
-            if (ov_tls_wait_fd(ctx, POLLOUT, timeout_ms) != 0) {
+            if (ov_tls_wait_fd(ctx, POLLOUT, timeout_ms, "tls_read") != 0) {
                 errno = ETIMEDOUT;
                 return -1;
             }
@@ -252,14 +279,14 @@ ssize_t ov_tls_write(ov_tls_ctx_t *ctx, const void *buffer, size_t length,
             if (timeout_ms == 0u) {
                 continue;
             }
-            if (ov_tls_wait_fd(ctx, POLLOUT, timeout_ms) != 0) {
+            if (ov_tls_wait_fd(ctx, POLLOUT, timeout_ms, "tls_write") != 0) {
                 errno = ETIMEDOUT;
                 return -1;
             }
             continue;
         }
         if (count == MBEDTLS_ERR_SSL_WANT_READ) {
-            if (ov_tls_wait_fd(ctx, POLLIN, timeout_ms) != 0) {
+            if (ov_tls_wait_fd(ctx, POLLIN, timeout_ms, "tls_write") != 0) {
                 errno = ETIMEDOUT;
                 return -1;
             }
@@ -346,15 +373,40 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
         struct addrinfo *res = NULL;
         int fd;
 
-        ov_tls_diag("DNS resolving %s ...", host);
+        ov_tls_diag("phase=dns resolving host=%s port=%s", host, port);
         fflush(stdout);
 
-        if (getaddrinfo(host, port, &hints, &res) != 0 || !res) {
-            ov_tls_diag("DNS lookup failed for %s", host);
+        {
+            int dns_rc = getaddrinfo(host, port, &hints, &res);
+
+            if (dns_rc != 0 || !res) {
+                ov_tls_diag("phase=dns failed host=%s port=%s rc=%d errno=%d",
+                            host, port, dns_rc, errno);
+                return AGENT_ERROR_NETWORK;
+            }
+            ov_tls_diag("phase=dns resolved host=%s family=%d socktype=%d",
+                        host, res->ai_family, res->ai_socktype);
+        }
+
+        if (res->ai_family != AF_INET || !res->ai_addr) {
+            ov_tls_diag("phase=dns unsupported result host=%s family=%d",
+                        host, res->ai_family);
+            freeaddrinfo(res);
             return AGENT_ERROR_NETWORK;
         }
 
-        ov_tls_diag("DNS resolved, creating socket ...");
+        {
+            char peer_text[INET_ADDRSTRLEN];
+            const struct sockaddr_in *peer =
+                (const struct sockaddr_in *)res->ai_addr;
+
+            if (inet_ntop(AF_INET, &peer->sin_addr, peer_text,
+                          sizeof(peer_text))) {
+                ov_tls_diag("phase=tcp peer=%s port=%s", peer_text, port);
+            }
+        }
+
+        ov_tls_diag("phase=tcp creating socket ...");
         fflush(stdout);
 
         fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
@@ -364,7 +416,7 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
             return AGENT_ERROR_NETWORK;
         }
 
-        ov_tls_diag("socket fd=%d, connecting (non-blocking) ...", fd);
+        ov_tls_diag("phase=tcp connect_start fd=%d nonblocking=1", fd);
         fflush(stdout);
 
         /* Non-blocking connect */
@@ -379,9 +431,16 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
             FD_SET(fd, &wfds);
 
             ret = select(fd + 1, NULL, &wfds, NULL, &tv_conn);
-            if (ret <= 0) {
-                ov_tls_diag("connect() timeout after %u ms",
-                            effective_timeout_ms);
+            if (ret == 0) {
+                ov_tls_diag("phase=tcp connect_timeout fd=%d timeout_ms=%u",
+                            fd, effective_timeout_ms);
+                close(fd);
+                freeaddrinfo(res);
+                return AGENT_ERROR_NETWORK;
+            }
+            if (ret < 0) {
+                ov_tls_diag("phase=tcp select_failed fd=%d errno=%d",
+                            fd, errno);
                 close(fd);
                 freeaddrinfo(res);
                 return AGENT_ERROR_NETWORK;
@@ -391,15 +450,24 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
 
             int err = 0;
             socklen_t elen = sizeof(err);
-            getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &elen);
+            ret = getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &elen);
+            if (ret < 0) {
+                ov_tls_diag("phase=tcp getsockopt_failed fd=%d errno=%d",
+                            fd, errno);
+                close(fd);
+                freeaddrinfo(res);
+                return AGENT_ERROR_NETWORK;
+            }
             if (err != 0) {
-                ov_tls_diag("connect() failed: errno=%d", err);
+                ov_tls_diag("phase=tcp connect_failed fd=%d so_error=%d",
+                            fd, err);
                 close(fd);
                 freeaddrinfo(res);
                 return AGENT_ERROR_NETWORK;
             }
         } else if (ret < 0) {
-            ov_tls_diag("connect() failed immediately: errno=%d", errno);
+            ov_tls_diag("phase=tcp connect_failed_immediate fd=%d errno=%d",
+                        fd, errno);
             close(fd);
             freeaddrinfo(res);
             return AGENT_ERROR_NETWORK;
@@ -414,7 +482,8 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
         ctx->net.fd = fd;
     }
 
-    ov_tls_diag("tcp connected %s:%s fd=%d", host, port, ctx->net.fd);
+    ov_tls_diag("phase=tcp connected host=%s port=%s fd=%d",
+                host, port, ctx->net.fd);
 
     if ((ret = mbedtls_ssl_config_defaults(&ctx->cfg,
                                             MBEDTLS_SSL_IS_CLIENT,
@@ -474,13 +543,17 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
             ov_tls_diag_mbed("ssl_handshake", ret);
             return AGENT_ERROR_NETWORK;
         }
+        ov_tls_diag("phase=tls handshake_wait fd=%d want=%s",
+                    ctx->net.fd,
+                    ret == MBEDTLS_ERR_SSL_WANT_READ ? "read" : "write");
         remaining_ms = deadline_ms ? ov_tls_remaining_ms(deadline_ms) :
                        effective_timeout_ms;
         if (remaining_ms == 0u
             || ov_tls_wait_fd(ctx,
                               ret == MBEDTLS_ERR_SSL_WANT_READ ? POLLIN : POLLOUT,
-                              remaining_ms) != 0) {
-            ov_tls_diag("TLS handshake timeout after %u ms", effective_timeout_ms);
+                              remaining_ms, "tls_handshake") != 0) {
+            ov_tls_diag("phase=tls handshake_wait_failed fd=%d remaining_ms=%u",
+                        ctx->net.fd, remaining_ms);
             return AGENT_ERROR_TIMEOUT;
         }
     }
@@ -488,9 +561,9 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
     syslog(LOG_INFO, "[%s] TLS handshake OK: %s / %s\n",
            OV_TAG, mbedtls_ssl_get_version(&ctx->ssl),
            mbedtls_ssl_get_ciphersuite(&ctx->ssl));
-    ov_tls_diag("TLS handshake OK: %s / %s",
+    ov_tls_diag("phase=tls handshake_ok version=%s cipher=%s fd=%d",
                 mbedtls_ssl_get_version(&ctx->ssl),
-                mbedtls_ssl_get_ciphersuite(&ctx->ssl));
+                mbedtls_ssl_get_ciphersuite(&ctx->ssl), ctx->net.fd);
 
     return AGENT_OK;
 }
@@ -727,7 +800,8 @@ static int ov_http_post(const agent_http_request_t *request,
 
     ret = ov_tls_connect(&ctx, request->host, request->port, request->timeout_ms);
     if (ret != AGENT_OK) {
-        ov_tls_diag("http_post connect failed err=%d", ret);
+        ov_tls_diag("phase=http connect_failed agent_error=%d "
+                    "(see phase=dns/tcp/tls diagnostics)", ret);
         ov_tls_ctx_free(&ctx);
         return ret;
     }
