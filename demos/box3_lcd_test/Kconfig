@@ -1,6 +1,7 @@
 config BOX3_LCD_TEST
     bool "BOX-3 LCD display test demo"
     default n
+    select GRAPHICS_LVGL
     help
       Minimal standalone demo to verify the ESP32-S3-BOX-3 LCD/backlight/
       color and (optionally) touchscreen without depending on smart_home,
