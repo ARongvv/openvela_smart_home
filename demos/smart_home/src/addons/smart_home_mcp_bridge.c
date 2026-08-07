@@ -89,7 +89,9 @@
 #define SMART_HOME_MCP_SECRETS_VERSION 1
 #define SMART_HOME_MCP_SECRETS_MAX_SIZE 4096u
 
-#if defined(SMART_HOME_MCP_PROBE_DIAG) || defined(CONFIG_SMART_HOME_MCP_PROBE)
+#if defined(SMART_HOME_MCP_PROBE_DIAG) \
+    || defined(CONFIG_SMART_HOME_MCP_PROBE) \
+    || defined(CONFIG_SMART_HOME_DEMO_DEBUG_LOG)
 static void probe_diag(const char *format, ...)
 {
     va_list arguments;
@@ -1111,7 +1113,9 @@ static void catalog_changed(void *user_data)
     }
 }
 
-static int apply_pending_mutations(smart_home_mcp_bridge_t *bridge)
+static int apply_pending_mutations(smart_home_mcp_bridge_t *bridge,
+                                   size_t *registered_count,
+                                   size_t *unregistered_count)
 {
     caddons_remote_mutation_t mutation;
     int rc;
@@ -1132,6 +1136,17 @@ static int apply_pending_mutations(smart_home_mcp_bridge_t *bridge)
             syslog(LOG_ERR, "smart_home: MCP catalog mutation failed: %d\n", rc);
             return rc;
         }
+        if (mutation.type == CADDONS_MUTATION_REGISTER) {
+            if (registered_count) {
+                (*registered_count)++;
+            }
+        } else if (unregistered_count) {
+            (*unregistered_count)++;
+        }
+        probe_diag("MCP tool %s: %s",
+                   mutation.type == CADDONS_MUTATION_REGISTER
+                       ? "registered" : "unregistered",
+                   mutation.public_name);
         syslog(LOG_INFO, "smart_home: MCP tool %s: %s\n",
                mutation.type == CADDONS_MUTATION_REGISTER ? "registered" : "unregistered",
                mutation.public_name);
@@ -1155,6 +1170,8 @@ static void *mutation_worker(void *argument)
     for (;;) {
         int rc;
         int discovery_rc = CADDONS_OK;
+        size_t registered_count = 0u;
+        size_t unregistered_count = 0u;
         bool discover = false;
 
         do {
@@ -1197,9 +1214,19 @@ static void *mutation_worker(void *argument)
             probe_diag("MCP discovery worker returned rc=%d", discovery_rc);
         }
 
-        rc = apply_pending_mutations(bridge);
+        rc = apply_pending_mutations(bridge,
+                                     discover ? &registered_count : NULL,
+                                     discover ? &unregistered_count : NULL);
         if (discover) {
-            probe_diag("MCP catalog mutation drain rc=%d", rc);
+            if (rc == CADDONS_ERR_NOT_FOUND) {
+                probe_diag("MCP catalog drain complete: registered=%u unregistered=%u",
+                           (unsigned int)registered_count,
+                           (unsigned int)unregistered_count);
+            } else {
+                probe_diag("MCP catalog drain failed rc=%d: registered=%u unregistered=%u",
+                           rc, (unsigned int)registered_count,
+                           (unsigned int)unregistered_count);
+            }
         }
         if (rc != CADDONS_OK && rc != CADDONS_ERR_NOT_FOUND) {
             pthread_mutex_lock(&bridge->state_mutex);
