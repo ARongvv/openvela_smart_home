@@ -35,7 +35,7 @@ fi
 if [[ "${WITH_FONTS}" == "1" ]]; then
   mkdir -p "${STAGING_DIR}/res/fonts"
   # Use subset fonts if available, fall back to originals
-  for font in MiSans-Normal.ttf MiSans-Semibold.ttf; do
+  for font in MiSans-Normal.ttf; do
     subset="${SMART_HOME_DIR}/res/fonts/${font%.ttf}-subset.ttf"
     if [[ -f "${subset}" ]]; then
       cp "${subset}" "${STAGING_DIR}/res/fonts/${font}"
