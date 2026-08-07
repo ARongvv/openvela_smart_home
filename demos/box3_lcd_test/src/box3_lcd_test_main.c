@@ -17,7 +17,6 @@
 #include <unistd.h>
 
 #include <lvgl/lvgl.h>
-#include "lv_nuttx_entry.h"
 
 #ifdef CONFIG_BOX3_LCD_TEST_TOUCH
 static lv_obj_t *g_touch_label;
