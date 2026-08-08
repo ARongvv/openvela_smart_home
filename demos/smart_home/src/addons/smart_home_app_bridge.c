@@ -3,8 +3,9 @@
 #include "smart_home_app_bridge.h"
 #include "smart_home_gateway_api.h"
 
-#include <cJSON.h>
 #include <cagent_addons/ws_frame.h>
+
+#include "../config/cjson_compat.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
