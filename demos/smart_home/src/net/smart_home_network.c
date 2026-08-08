@@ -65,6 +65,40 @@ static bool smart_home_network_has_ip(FAR const char *ifname)
   return addr.s_addr != 0;
 }
 
+static void smart_home_network_log_link_state(FAR const char *phase,
+                                              FAR const char *ifname,
+                                              FAR const smart_home_network_status_t *status,
+                                              int result)
+{
+  struct in_addr ipaddr;
+  struct in_addr gateway;
+  char iptext[INET_ADDRSTRLEN] = "none";
+  char gatewaytext[INET_ADDRSTRLEN] = "none";
+
+  memset(&ipaddr, 0, sizeof(ipaddr));
+  memset(&gateway, 0, sizeof(gateway));
+  if (ifname != NULL && netlib_get_ipv4addr(ifname, &ipaddr) == 0 &&
+      ipaddr.s_addr != 0)
+    {
+      (void)inet_ntop(AF_INET, &ipaddr, iptext, sizeof(iptext));
+    }
+
+  if (ifname != NULL && netlib_get_dripv4addr(ifname, &gateway) == 0 &&
+      gateway.s_addr != 0)
+    {
+      (void)inet_ntop(AF_INET, &gateway, gatewaytext, sizeof(gatewaytext));
+    }
+
+  syslog(LOG_INFO,
+         "Network %s: if=%s ip=%s gateway=%s result=%d init=%d ip_status=%d "
+         "dns=%d online=%d\n",
+         phase, ifname ? ifname : "none", iptext, gatewaytext, result,
+         status ? status->init_status : SMART_HOME_NETWORK_STATUS_UNKNOWN,
+         status ? status->ip_status : SMART_HOME_NETWORK_STATUS_UNKNOWN,
+         status ? status->dns_status : SMART_HOME_NETWORK_STATUS_UNKNOWN,
+         status && status->online ? 1 : 0);
+}
+
 static int smart_home_network_verify_dns(void)
 {
   struct addrinfo hints;
@@ -186,6 +220,8 @@ void smart_home_network_status_init(FAR smart_home_network_status_t *status)
 
 int smart_home_network_init(FAR smart_home_network_status_t *status)
 {
+  int ret;
+
   if (status == NULL)
     {
       return SMART_HOME_NETWORK_ERR_NO_IP;
@@ -198,7 +234,12 @@ int smart_home_network_init(FAR smart_home_network_status_t *status)
       status->platform = SMART_HOME_NETWORK_PLATFORM_DEVICE_WIFI;
       status->backend = SMART_HOME_NETWORK_BACKEND_WIFI;
       status->ifname = SMART_HOME_WIFI_IFNAME;
-      return smart_home_network_init_wifi(status);
+      smart_home_network_log_link_state("init-begin", status->ifname,
+                                        status, SMART_HOME_NETWORK_OK);
+      ret = smart_home_network_init_wifi(status);
+      smart_home_network_log_link_state("init-end", status->ifname,
+                                        status, ret);
+      return ret;
     }
 
   if (smart_home_network_is_simulator_platform())
@@ -212,7 +253,12 @@ int smart_home_network_init(FAR smart_home_network_status_t *status)
 
   status->backend = SMART_HOME_NETWORK_BACKEND_ETHERNET;
   status->ifname = SMART_HOME_ETH_IFNAME;
-  return smart_home_network_init_ethernet(status);
+  smart_home_network_log_link_state("init-begin", status->ifname,
+                                    status, SMART_HOME_NETWORK_OK);
+  ret = smart_home_network_init_ethernet(status);
+  smart_home_network_log_link_state("init-end", status->ifname,
+                                    status, ret);
+  return ret;
 }
 
 int smart_home_network_probe(FAR smart_home_network_status_t *status)
