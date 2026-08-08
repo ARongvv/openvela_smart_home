@@ -8,6 +8,7 @@
 
 #include <sys/socket.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
 #include <netdb.h>
 
@@ -97,6 +98,14 @@ static void smart_home_network_log_link_state(FAR const char *phase,
          status ? status->ip_status : SMART_HOME_NETWORK_STATUS_UNKNOWN,
          status ? status->dns_status : SMART_HOME_NETWORK_STATUS_UNKNOWN,
          status && status->online ? 1 : 0);
+  fprintf(stderr,
+          "[smart_home_net] %s if=%s ip=%s gateway=%s result=%d init=%d "
+          "ip_status=%d dns=%d online=%d\n",
+          phase, ifname ? ifname : "none", iptext, gatewaytext, result,
+          status ? status->init_status : SMART_HOME_NETWORK_STATUS_UNKNOWN,
+          status ? status->ip_status : SMART_HOME_NETWORK_STATUS_UNKNOWN,
+          status ? status->dns_status : SMART_HOME_NETWORK_STATUS_UNKNOWN,
+          status && status->online ? 1 : 0);
 }
 
 static int smart_home_network_verify_dns(void)
