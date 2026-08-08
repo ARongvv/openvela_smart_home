@@ -123,6 +123,36 @@ static int smart_home_network_init_ethernet(
 
 static int smart_home_network_init_wifi(FAR smart_home_network_status_t *status)
 {
+  int ret;
+
+  /*
+   * A smart_home restart must not disrupt an already usable Wi-Fi session.
+   * In particular, reassociating and restarting DHCP can briefly invalidate
+   * sockets owned by the UI, model, or MCP workers.  Reuse the current
+   * address when DNS proves that it is usable; reconnect only as recovery.
+   */
+
+  if (smart_home_wifi_is_connected())
+    {
+      syslog(LOG_INFO,
+             "Network: WiFi already has an IP; probing existing connection\n");
+
+      status->init_status = SMART_HOME_NETWORK_OK;
+      ret = smart_home_network_probe(status);
+      if (ret == SMART_HOME_NETWORK_OK)
+        {
+          syslog(LOG_INFO, "Network: reusing existing WiFi connection\n");
+          return ret;
+        }
+
+      syslog(LOG_WARNING,
+             "Network: existing WiFi probe failed: %d; reconnecting\n", ret);
+    }
+  else
+    {
+      syslog(LOG_INFO, "Network: WiFi has no IP; connecting\n");
+    }
+
   status->init_status = smart_home_wifi_connect();
   if (status->init_status < 0)
     {
