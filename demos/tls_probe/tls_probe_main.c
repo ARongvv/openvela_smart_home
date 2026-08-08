@@ -10,6 +10,9 @@
 #include <agent.h>
 #include <arpa/inet.h>
 #include <netdb.h>
+#include <nuttx/sched.h>
+#include <pthread.h>
+#include <sched.h>
 #include <sys/socket.h>
 
 #include <errno.h>
@@ -19,6 +22,7 @@
 #include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
+#include <unistd.h>
 
 #ifndef CONFIG_TLS_PROBE_TIMEOUT_MS
 #define CONFIG_TLS_PROBE_TIMEOUT_MS 30000
@@ -27,6 +31,17 @@
 #ifndef CONFIG_TLS_PROBE_REPEAT
 #define CONFIG_TLS_PROBE_REPEAT 1
 #endif
+
+/* Matches the LVGL smart_home agent worker stack request. */
+#define TLS_PROBE_AGENT_WORKER_STACK_SIZE 65536u
+
+typedef struct {
+    const char *host;
+    const char *port;
+    uint32_t timeout_ms;
+    unsigned int attempt;
+    int rc;
+} threaded_probe_t;
 
 static void probe_log(const char *format, ...)
 {
@@ -37,6 +52,32 @@ static void probe_log(const char *format, ...)
     va_end(arguments);
     fputc('\n', stdout);
     fflush(stdout);
+}
+
+static void probe_log_thread_context(const char *stage)
+{
+    struct sched_param sched_param;
+    struct stackinfo_s stack_info;
+    int policy = -1;
+    int priority = -1;
+    int stack_ret;
+
+    memset(&sched_param, 0, sizeof(sched_param));
+    if (pthread_getschedparam(pthread_self(), &policy, &sched_param) == 0) {
+        priority = sched_param.sched_priority;
+    }
+
+    memset(&stack_info, 0, sizeof(stack_info));
+    stack_ret = nxsched_get_stackinfo(0, &stack_info);
+    probe_log("thread %s tid=%d policy=%d priority=%d "
+              "stack_capacity=%zu stack_query=%d",
+              stage,
+              (int)gettid(),
+              policy,
+              priority,
+              stack_ret == 0 ? stack_info.adj_stack_size :
+                               (size_t)TLS_PROBE_AGENT_WORKER_STACK_SIZE,
+              stack_ret);
 }
 
 static int print_ipv4_addresses(const char *host, const char *port)
@@ -111,6 +152,66 @@ static int run_probe(const char *host, const char *port, uint32_t timeout_ms,
     return rc;
 }
 
+static void *threaded_probe_main(void *arg)
+{
+    threaded_probe_t *probe = (threaded_probe_t *)arg;
+
+    if (!probe) {
+        return NULL;
+    }
+
+    probe_log_thread_context("start");
+    probe->rc = run_probe(probe->host,
+                          probe->port,
+                          probe->timeout_ms,
+                          probe->attempt);
+    probe_log_thread_context("done");
+    return NULL;
+}
+
+static int run_threaded_probe(const char *host, const char *port,
+                              uint32_t timeout_ms, unsigned int attempt)
+{
+    pthread_attr_t attr;
+    pthread_t tid;
+    threaded_probe_t probe;
+    int ret;
+
+    memset(&probe, 0, sizeof(probe));
+    probe.host = host;
+    probe.port = port;
+    probe.timeout_ms = timeout_ms;
+    probe.attempt = attempt;
+    probe.rc = AGENT_ERROR_NETWORK;
+
+    ret = pthread_attr_init(&attr);
+    if (ret != 0) {
+        probe_log("thread attr_init failed ret=%d", ret);
+        return AGENT_ERROR;
+    }
+
+    ret = pthread_attr_setstacksize(&attr,
+                                    TLS_PROBE_AGENT_WORKER_STACK_SIZE);
+    if (ret == 0) {
+        ret = pthread_create(&tid, &attr, threaded_probe_main, &probe);
+    }
+    pthread_attr_destroy(&attr);
+
+    if (ret != 0) {
+        probe_log("thread create failed ret=%d stack_request=%u",
+                  ret, TLS_PROBE_AGENT_WORKER_STACK_SIZE);
+        return AGENT_ERROR;
+    }
+
+    ret = pthread_join(tid, NULL);
+    if (ret != 0) {
+        probe_log("thread join failed ret=%d", ret);
+        return AGENT_ERROR;
+    }
+
+    return probe.rc;
+}
+
 static int parse_positive_uint(const char *value, unsigned int *result)
 {
     unsigned long parsed;
@@ -139,21 +240,37 @@ int main(int argc, char *argv[])
     unsigned int attempt;
     unsigned int parsed;
     unsigned int successes = 0;
+    int threaded = 0;
+    int positional = 0;
+    int index;
     int rc = AGENT_ERROR_NETWORK;
 
-    if (argc > 1) {
-        host = argv[1];
-    }
-    if (argc > 2) {
-        port = argv[2];
-    }
-    if (argc > 3) {
-        if (argc != 5 || strcmp(argv[3], "--repeat") != 0 ||
-            parse_positive_uint(argv[4], &parsed) != 0) {
-            printf("usage: tls_probe [host] [port] [--repeat N]\n");
+    for (index = 1; index < argc; index++) {
+        if (strcmp(argv[index], "--thread") == 0) {
+            threaded = 1;
+        } else if (strcmp(argv[index], "--repeat") == 0) {
+            if (index + 1 >= argc ||
+                parse_positive_uint(argv[++index], &parsed) != 0) {
+                printf("usage: tls_probe [--thread] [host] [port] "
+                       "[--repeat N]\n");
+                return EXIT_FAILURE;
+            }
+            repeat = parsed;
+        } else if (argv[index][0] == '-') {
+            printf("usage: tls_probe [--thread] [host] [port] "
+                   "[--repeat N]\n");
+            return EXIT_FAILURE;
+        } else if (positional == 0) {
+            host = argv[index];
+            positional++;
+        } else if (positional == 1) {
+            port = argv[index];
+            positional++;
+        } else {
+            printf("usage: tls_probe [--thread] [host] [port] "
+                   "[--repeat N]\n");
             return EXIT_FAILURE;
         }
-        repeat = parsed;
     }
 
     if (repeat == 0) {
@@ -162,10 +279,19 @@ int main(int argc, char *argv[])
 
     probe_log("=== TLS Probe ===");
     probe_log("target=%s:%s tls=1.2 repeat=%u", host, port, repeat);
+    probe_log("mode=%s", threaded ? "pthread worker (64 KiB stack)" :
+                                "caller task");
     probe_log("probe uses cAGENT openvela runtime; no HTTP/API key/LVGL/MCP");
 
     for (attempt = 1; attempt <= repeat; attempt++) {
-        rc = run_probe(host, port, CONFIG_TLS_PROBE_TIMEOUT_MS, attempt);
+        if (threaded) {
+            rc = run_threaded_probe(host,
+                                    port,
+                                    CONFIG_TLS_PROBE_TIMEOUT_MS,
+                                    attempt);
+        } else {
+            rc = run_probe(host, port, CONFIG_TLS_PROBE_TIMEOUT_MS, attempt);
+        }
         if (rc == AGENT_OK) {
             successes++;
         }
