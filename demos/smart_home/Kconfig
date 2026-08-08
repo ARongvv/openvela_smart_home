@@ -62,6 +62,14 @@ config SMART_HOME_APP_BRIDGE_STACKSIZE
     default 8192
     range 4096 32768
 
+config SMART_HOME_APP_BRIDGE_CHAT
+    bool "Enable mobile app chat service"
+    default y
+    help
+      Create the background worker that executes cloud AI requests received
+      from the mobile app. Disable temporarily to keep HTTP/WebSocket device
+      control available while isolating the AI worker's runtime footprint.
+
 config SMART_HOME_APP_BRIDGE_RUN_STACKSIZE
     int "Mobile app bridge AI run worker stack size"
     default 65536

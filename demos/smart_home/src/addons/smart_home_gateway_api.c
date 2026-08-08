@@ -202,6 +202,9 @@ int smart_home_gateway_api_handle(smart_home_agent_app_t *app,
         char run_id[24];
         size_t length;
 
+        if (!app->run_service) {
+            return response_error(response, 503, "chat_not_enabled");
+        }
         if (!suffix || suffix[9] != '\0') {
             return response_error(response, 404, "route_not_found");
         }
@@ -232,6 +235,9 @@ int smart_home_gateway_api_handle(smart_home_agent_app_t *app,
         const char *run_id = request->path + 9;
         const char *trace = strstr(run_id, "/trace");
 
+        if (!app->run_service) {
+            return response_error(response, 503, "chat_not_enabled");
+        }
         if (trace != NULL) {
             if (strcmp(trace, "/trace") != 0) {
                 return response_error(response, 404, "route_not_found");

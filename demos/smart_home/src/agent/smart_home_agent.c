@@ -241,7 +241,7 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
         return ret;
     }
 
-#ifdef CONFIG_SMART_HOME_APP_BRIDGE
+#ifdef CONFIG_SMART_HOME_APP_BRIDGE_CHAT
     ret = smart_home_agent_run_service_start(&app->run_service, app);
     if (ret != AGENT_OK) {
         smart_home_status_error(app, "Agent run service", ret);
@@ -291,7 +291,7 @@ void smart_home_agent_app_deinit(smart_home_agent_app_t *app)
 #ifdef CONFIG_SMART_HOME_NODE_GATEWAY
     smart_home_node_gateway_stop(&app->node_gateway);
 #endif
-#ifdef CONFIG_SMART_HOME_APP_BRIDGE
+#ifdef CONFIG_SMART_HOME_APP_BRIDGE_CHAT
     smart_home_agent_run_service_stop(&app->run_service);
 #endif
     if (app->agent) {

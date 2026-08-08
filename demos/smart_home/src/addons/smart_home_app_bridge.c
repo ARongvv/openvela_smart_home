@@ -135,7 +135,8 @@ static void send_http(int fd, int status, const char *body)
     char header[192];
     const char *reason = status == 200 ? "OK" : status == 202 ? "Accepted" :
                          status == 400 ? "Bad Request" : status == 401 ? "Unauthorized" :
-                         status == 404 ? "Not Found" : "Error";
+                         status == 404 ? "Not Found" :
+                         status == 503 ? "Service Unavailable" : "Error";
     int length = (int)strlen(body);
     snprintf(header, sizeof(header),
              "HTTP/1.1 %d %s\r\nContent-Type: application/json\r\n"
@@ -262,8 +263,10 @@ int smart_home_app_bridge_start(smart_home_app_bridge_t **bridge_out,
     if (bind(bridge->listen_fd, (struct sockaddr *)&address, sizeof(address)) < 0 ||
         listen(bridge->listen_fd, 2) < 0) { ret = AGENT_ERROR_NETWORK; goto fail; }
     smart_home_device_service_set_event_listener(&app->device_service, bridge_event, bridge);
-    smart_home_agent_run_service_set_listener(app->run_service,
-                                              bridge_run_event, bridge);
+    if (app->run_service) {
+        smart_home_agent_run_service_set_listener(app->run_service,
+                                                  bridge_run_event, bridge);
+    }
     pthread_attr_init(&attr);
 #ifdef __NuttX__
     pthread_attr_setstacksize(&attr, CONFIG_SMART_HOME_APP_BRIDGE_STACKSIZE);
@@ -282,7 +285,10 @@ void smart_home_app_bridge_stop(smart_home_app_bridge_t **bridge_ptr)
     if (!bridge_ptr || !(bridge = *bridge_ptr)) return;
     bridge->stopping = 1; close(bridge->listen_fd); pthread_join(bridge->worker, NULL);
     smart_home_device_service_set_event_listener(&bridge->app->device_service, NULL, NULL);
-    smart_home_agent_run_service_set_listener(bridge->app->run_service, NULL, NULL);
+    if (bridge->app->run_service) {
+        smart_home_agent_run_service_set_listener(bridge->app->run_service,
+                                                  NULL, NULL);
+    }
     pthread_mutex_lock(&bridge->mutex); if (bridge->websocket_fd >= 0) close(bridge->websocket_fd); pthread_mutex_unlock(&bridge->mutex);
     pthread_mutex_destroy(&bridge->mutex); free(bridge); *bridge_ptr = NULL;
 }
