@@ -118,6 +118,30 @@ static void send_http(int fd, int status, const char *body)
     (void)send_all(fd, body, (size_t)length);
 }
 
+static ssize_t recv_request(int fd, char *request, size_t request_size)
+{
+    size_t used = 0u;
+    size_t expected = 0u;
+    char *body;
+
+    while (used + 1u < request_size) {
+        ssize_t received = recv(fd, request + used, request_size - used - 1u, 0);
+        if (received <= 0) return received;
+        used += (size_t)received;
+        request[used] = '\0';
+        body = strstr(request, "\r\n\r\n");
+        if (body && expected == 0u) {
+            const char *length = strstr(request, "Content-Length:");
+            int parsed = 0;
+            if (length) (void)sscanf(length, "Content-Length: %d", &parsed);
+            if (parsed < 0 || (size_t)parsed > BRIDGE_BODY_MAX) return -1;
+            expected = (size_t)(body + 4 - request) + (size_t)parsed;
+        }
+        if (body && used >= expected) return (ssize_t)used;
+    }
+    return -1;
+}
+
 static void handle_client(smart_home_app_bridge_t *bridge, int fd)
 {
     char request[BRIDGE_HEADER_MAX + BRIDGE_BODY_MAX + 1u];
@@ -128,7 +152,7 @@ static void handle_client(smart_home_app_bridge_t *bridge, int fd)
     smart_home_gateway_request_t api_request;
     smart_home_gateway_response_t api_response;
 
-    received = recv(fd, request, sizeof(request) - 1u, 0);
+    received = recv_request(fd, request, sizeof(request));
     if (received <= 0) { close(fd); return; }
     request[received] = '\0';
     if (!authorized(request, bridge->token)) {
