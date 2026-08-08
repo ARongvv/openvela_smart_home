@@ -3,6 +3,7 @@ if(CONFIG_SMART_HOME_DEMO)
   set(SMART_HOME_SRCS
     src/app/smart_home_main.c
     src/agent/smart_home_agent.c
+    src/addons/smart_home_gateway_api.c
     src/config/smart_home_backends.c
     src/device/smart_home_device.c
     src/device/smart_home_device_service.c
