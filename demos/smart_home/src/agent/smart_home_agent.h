@@ -47,6 +47,9 @@ typedef struct smart_home_node_gateway smart_home_node_gateway_t;
 #ifdef CONFIG_SMART_HOME_MCP_BRIDGE
 typedef struct smart_home_mcp_bridge smart_home_mcp_bridge_t;
 #endif
+#ifdef CONFIG_SMART_HOME_APP_BRIDGE
+typedef struct smart_home_app_bridge smart_home_app_bridge_t;
+#endif
 
 typedef struct {
     agent_t *agent;
@@ -65,6 +68,9 @@ typedef struct {
 #endif
 #ifdef CONFIG_SMART_HOME_MCP_BRIDGE
     smart_home_mcp_bridge_t *mcp_bridge;
+#endif
+#ifdef CONFIG_SMART_HOME_APP_BRIDGE
+    smart_home_app_bridge_t *app_bridge;
 #endif
 } smart_home_agent_app_t;
 

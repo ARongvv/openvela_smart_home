@@ -2,6 +2,9 @@
 #include "../config/smart_home_config.h"
 #include "../net/smart_home_network.h"
 #include "../ui/smart_home_ui.h"
+#ifdef CONFIG_SMART_HOME_APP_BRIDGE
+#include "../addons/smart_home_app_bridge.h"
+#endif
 #ifdef CONFIG_SMART_HOME_DEMO_UI_LVGL
 #include "../ui/lvgl/smart_home_lvgl.h"
 #endif
@@ -52,6 +55,14 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
     smart_home_agent_app_set_network_status(&app, &network_status);
+#ifdef CONFIG_SMART_HOME_APP_BRIDGE
+    ret = smart_home_app_bridge_start(&app.app_bridge, &app);
+    if (ret != AGENT_OK) {
+        fprintf(stderr, "smart_home app bridge failed: %d\n", ret);
+        smart_home_agent_app_deinit(&app);
+        return EXIT_FAILURE;
+    }
+#endif
 
 #ifdef CONFIG_SMART_HOME_DEMO_UI_LVGL
     if (argc > 1) {
@@ -67,6 +78,9 @@ int main(int argc, char *argv[])
     }
 #endif
 
+#ifdef CONFIG_SMART_HOME_APP_BRIDGE
+    smart_home_app_bridge_stop(&app.app_bridge);
+#endif
     smart_home_agent_app_deinit(&app);
     return ret == AGENT_OK ? EXIT_SUCCESS : EXIT_FAILURE;
 }
