@@ -1,4 +1,5 @@
 #include "smart_home_gateway_api.h"
+#include "../agent/smart_home_agent_run_service.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -192,6 +193,63 @@ int smart_home_gateway_api_handle(smart_home_agent_app_t *app,
     if (strcmp(request->method, "POST") == 0 &&
         strcmp(request->path, "/v1/commands") == 0) {
         return handle_command(app, request->body, response);
+    }
+    if (strcmp(request->method, "POST") == 0 &&
+        strncmp(request->path, "/v1/conversations/", 18) == 0) {
+        const char *suffix = strstr(request->path + 18, "/messages");
+        char conversation_id[48];
+        char message[512];
+        char run_id[24];
+        size_t length;
+
+        if (!suffix || suffix[9] != '\0') {
+            return response_error(response, 404, "route_not_found");
+        }
+        length = (size_t)(suffix - (request->path + 18));
+        if (length == 0u || length >= sizeof(conversation_id) ||
+            get_json_string(request->body, "\"message\"", message,
+                            sizeof(message)) != AGENT_OK) {
+            return response_error(response, 400, "invalid_message");
+        }
+        memcpy(conversation_id, request->path + 18, length);
+        conversation_id[length] = '\0';
+        ret = smart_home_agent_run_service_submit(app->run_service,
+                                                  conversation_id, message,
+                                                  run_id, sizeof(run_id));
+        if (ret == AGENT_ERROR_BUSY) {
+            return response_error(response, 409, "run_busy");
+        }
+        if (ret != AGENT_OK) {
+            return response_error(response, 400, "message_rejected");
+        }
+        response->status_code = 202;
+        snprintf(response->body, sizeof(response->body),
+                 "{\"runId\":\"%s\",\"status\":\"queued\"}", run_id);
+        return AGENT_OK;
+    }
+    if (strcmp(request->method, "GET") == 0 &&
+        strncmp(request->path, "/v1/runs/", 9) == 0) {
+        const char *run_id = request->path + 9;
+        const char *trace = strstr(run_id, "/trace");
+
+        if (trace != NULL) {
+            if (strcmp(trace, "/trace") != 0) {
+                return response_error(response, 404, "route_not_found");
+            }
+            response->status_code = 200;
+            snprintf(response->body, sizeof(response->body),
+                     "{\"runId\":\"%.*s\",\"trace\":[]}",
+                     (int)(trace - run_id), run_id);
+            return AGENT_OK;
+        }
+        ret = smart_home_agent_run_service_get(app->run_service, run_id,
+                                               response->body,
+                                               sizeof(response->body));
+        if (ret == AGENT_ERROR_NOTFOUND) {
+            return response_error(response, 404, "run_not_found");
+        }
+        response->status_code = ret == AGENT_OK ? 200 : 500;
+        return ret;
     }
     if (strcmp(request->method, "POST") == 0 &&
         strncmp(request->path, "/v1/scenes/", 11) == 0 &&

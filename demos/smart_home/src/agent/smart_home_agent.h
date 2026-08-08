@@ -37,7 +37,8 @@ typedef struct {
     char last_error[96];
 } smart_home_system_status_t;
 
-#if defined(CONFIG_SMART_HOME_NODE_GATEWAY) || defined(CONFIG_SMART_HOME_MCP_BRIDGE)
+#if defined(CONFIG_SMART_HOME_NODE_GATEWAY) || defined(CONFIG_SMART_HOME_MCP_BRIDGE) || \
+    defined(CONFIG_SMART_HOME_APP_BRIDGE)
 #include <pthread.h>
 #endif
 
@@ -49,9 +50,10 @@ typedef struct smart_home_mcp_bridge smart_home_mcp_bridge_t;
 #endif
 #ifdef CONFIG_SMART_HOME_APP_BRIDGE
 typedef struct smart_home_app_bridge smart_home_app_bridge_t;
+typedef struct smart_home_agent_run_service smart_home_agent_run_service_t;
 #endif
 
-typedef struct {
+typedef struct smart_home_agent_app {
     agent_t *agent;
     smart_home_state_t device_state;
     smart_home_device_service_t device_service;
@@ -59,7 +61,8 @@ typedef struct {
     smart_home_model_config_t model_config;
     smart_home_system_status_t system_status;
     uint64_t run_start_ms;
-#if defined(CONFIG_SMART_HOME_NODE_GATEWAY) || defined(CONFIG_SMART_HOME_MCP_BRIDGE)
+#if defined(CONFIG_SMART_HOME_NODE_GATEWAY) || defined(CONFIG_SMART_HOME_MCP_BRIDGE) || \
+    defined(CONFIG_SMART_HOME_APP_BRIDGE)
     pthread_mutex_t agent_mutex;
     int agent_mutex_initialized;
 #endif
@@ -71,6 +74,7 @@ typedef struct {
 #endif
 #ifdef CONFIG_SMART_HOME_APP_BRIDGE
     smart_home_app_bridge_t *app_bridge;
+    smart_home_agent_run_service_t *run_service;
 #endif
 } smart_home_agent_app_t;
 

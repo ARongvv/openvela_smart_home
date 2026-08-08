@@ -14,6 +14,7 @@ ifneq ($(CONFIG_SMART_HOME_DEMO),)
   endif
   ifneq ($(CONFIG_SMART_HOME_APP_BRIDGE),)
     CSRCS   += src/addons/smart_home_app_bridge.c
+    CSRCS   += src/agent/smart_home_agent_run_service.c
   endif
   CSRCS     += src/config/smart_home_backends.c
   CSRCS     += src/config/smart_home_config_store.c

@@ -29,7 +29,10 @@ if(CONFIG_SMART_HOME_DEMO)
   endif()
 
   if(CONFIG_SMART_HOME_APP_BRIDGE)
-    list(APPEND SMART_HOME_SRCS src/addons/smart_home_app_bridge.c)
+    list(APPEND SMART_HOME_SRCS
+      src/addons/smart_home_app_bridge.c
+      src/agent/smart_home_agent_run_service.c
+    )
   endif()
 
   if(CONFIG_SMART_HOME_DEMO_UI_LVGL)

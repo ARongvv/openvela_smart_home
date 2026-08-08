@@ -2,6 +2,7 @@
 
 #include "smart_home_app_bridge.h"
 #include "smart_home_gateway_api.h"
+#include "../agent/smart_home_agent_run_service.h"
 
 #include <cagent_addons/ws_frame.h>
 
@@ -100,6 +101,30 @@ static void bridge_event(const smart_home_device_event_t *event, void *user_data
                                            sizeof(frame), &written) == CADDONS_OK &&
         send_all(fd, frame, written) != AGENT_OK) {
         close(fd);
+        bridge->websocket_fd = -1;
+    }
+    pthread_mutex_unlock(&bridge->mutex);
+}
+
+static void bridge_run_event(const char *type, const char *run_id,
+                             const char *data_json, void *user_data)
+{
+    smart_home_app_bridge_t *bridge = user_data;
+    uint8_t frame[768];
+    char payload[640];
+    size_t written;
+
+    if (!bridge || !type || !run_id || !data_json) return;
+    snprintf(payload, sizeof(payload),
+             "{\"type\":\"%s\",\"runId\":\"%s\",\"data\":%s}",
+             type, run_id, data_json);
+    pthread_mutex_lock(&bridge->mutex);
+    if (bridge->websocket_fd >= 0 &&
+        caddons_ws_write_frame(CADDONS_WS_SERVER, CADDONS_WS_TEXT, payload,
+                               strlen(payload), NULL, frame, sizeof(frame),
+                               &written) == CADDONS_OK &&
+        send_all(bridge->websocket_fd, frame, written) != AGENT_OK) {
+        close(bridge->websocket_fd);
         bridge->websocket_fd = -1;
     }
     pthread_mutex_unlock(&bridge->mutex);
@@ -237,6 +262,8 @@ int smart_home_app_bridge_start(smart_home_app_bridge_t **bridge_out,
     if (bind(bridge->listen_fd, (struct sockaddr *)&address, sizeof(address)) < 0 ||
         listen(bridge->listen_fd, 2) < 0) { ret = AGENT_ERROR_NETWORK; goto fail; }
     smart_home_device_service_set_event_listener(&app->device_service, bridge_event, bridge);
+    smart_home_agent_run_service_set_listener(app->run_service,
+                                              bridge_run_event, bridge);
     pthread_attr_init(&attr);
 #ifdef __NuttX__
     pthread_attr_setstacksize(&attr, CONFIG_SMART_HOME_APP_BRIDGE_STACKSIZE);
@@ -255,6 +282,7 @@ void smart_home_app_bridge_stop(smart_home_app_bridge_t **bridge_ptr)
     if (!bridge_ptr || !(bridge = *bridge_ptr)) return;
     bridge->stopping = 1; close(bridge->listen_fd); pthread_join(bridge->worker, NULL);
     smart_home_device_service_set_event_listener(&bridge->app->device_service, NULL, NULL);
+    smart_home_agent_run_service_set_listener(bridge->app->run_service, NULL, NULL);
     pthread_mutex_lock(&bridge->mutex); if (bridge->websocket_fd >= 0) close(bridge->websocket_fd); pthread_mutex_unlock(&bridge->mutex);
     pthread_mutex_destroy(&bridge->mutex); free(bridge); *bridge_ptr = NULL;
 }

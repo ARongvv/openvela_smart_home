@@ -1,10 +1,14 @@
 #include "smart_home_agent.h"
+#ifdef CONFIG_SMART_HOME_APP_BRIDGE
+#include "smart_home_agent_run_service.h"
+#endif
 #ifdef CONFIG_SMART_HOME_NODE_GATEWAY
 #include "../addons/smart_home_node_gateway.h"
 #endif
 #ifdef CONFIG_SMART_HOME_MCP_BRIDGE
 #include "../addons/smart_home_mcp_bridge.h"
 #endif
+
 #include "../config/smart_home_backends.h"
 #include "../config/smart_home_config.h"
 #include "../device/smart_home_device.h"
@@ -24,7 +28,8 @@ static const char g_system_prompt[] =
 #define SMART_HOME_OPENAI_REQUEST_BUFFER_MIN  12288u
 #define SMART_HOME_OPENAI_RESPONSE_BUFFER_MIN 8192u
 
-#if defined(CONFIG_SMART_HOME_NODE_GATEWAY) || defined(CONFIG_SMART_HOME_MCP_BRIDGE)
+#if defined(CONFIG_SMART_HOME_NODE_GATEWAY) || defined(CONFIG_SMART_HOME_MCP_BRIDGE) || \
+    defined(CONFIG_SMART_HOME_APP_BRIDGE)
 #define SMART_HOME_HAS_REMOTE_TOOLS 1
 #endif
 
@@ -114,7 +119,6 @@ static void smart_home_status_mcp_bridge_disabled(smart_home_agent_app_t *app,
     syslog(LOG_WARNING, "smart_home: %s\n", app->system_status.last_error);
 }
 #endif
-
 static void smart_home_model_config_default(smart_home_model_config_t *config)
 {
     if (!config) {
@@ -237,6 +241,15 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
         return ret;
     }
 
+#ifdef CONFIG_SMART_HOME_APP_BRIDGE
+    ret = smart_home_agent_run_service_start(&app->run_service, app);
+    if (ret != AGENT_OK) {
+        smart_home_status_error(app, "Agent run service", ret);
+        smart_home_agent_app_deinit(app);
+        return ret;
+    }
+#endif
+
 #ifdef CONFIG_SMART_HOME_NODE_GATEWAY
     ret = smart_home_node_gateway_start(&app->node_gateway, app->agent,
                                         &app->agent_mutex);
@@ -277,6 +290,9 @@ void smart_home_agent_app_deinit(smart_home_agent_app_t *app)
 #endif
 #ifdef CONFIG_SMART_HOME_NODE_GATEWAY
     smart_home_node_gateway_stop(&app->node_gateway);
+#endif
+#ifdef CONFIG_SMART_HOME_APP_BRIDGE
+    smart_home_agent_run_service_stop(&app->run_service);
 #endif
     if (app->agent) {
         agent_destroy(app->agent);
