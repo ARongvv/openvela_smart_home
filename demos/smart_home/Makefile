@@ -5,7 +5,6 @@ MODULE = y
 ifneq ($(CONFIG_SMART_HOME_DEMO),)
   MAINSRC   += src/app/smart_home_main.c
   CSRCS     += src/agent/smart_home_agent.c
-  CSRCS     += src/addons/smart_home_gateway_api.c
   ifneq ($(CONFIG_SMART_HOME_NODE_GATEWAY),)
     CSRCS   += src/addons/smart_home_node_gateway.c
   endif
@@ -14,6 +13,7 @@ ifneq ($(CONFIG_SMART_HOME_DEMO),)
   endif
   ifneq ($(CONFIG_SMART_HOME_APP_BRIDGE),)
     CSRCS   += src/addons/smart_home_app_bridge.c
+    CSRCS   += src/addons/smart_home_gateway_api.c
     CSRCS   += src/agent/smart_home_agent_run_service.c
   endif
   CSRCS     += src/config/smart_home_backends.c
