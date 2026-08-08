@@ -309,12 +309,15 @@ static int status_tool(const agent_tool_call_t *call,
                        void *user_data)
 {
     static char output[1024];
-    smart_home_state_t *state = (smart_home_state_t *)user_data;
+    smart_home_device_service_t *service =
+        (smart_home_device_service_t *)user_data;
 
     (void)call;
 
     result->status =
-        smart_home_device_build_status_json(state, output, sizeof(output));
+        smart_home_device_service_build_snapshot_json(service,
+                                                      output,
+                                                      sizeof(output));
     result->content_json = output;
     result->error_message = result->status == AGENT_OK ? NULL : "status failed";
     return result->status;
@@ -366,7 +369,8 @@ static int set_light_tool(const agent_tool_call_t *call,
                           void *user_data)
 {
     static char output[192];
-    smart_home_state_t *state = (smart_home_state_t *)user_data;
+    smart_home_device_service_t *service =
+        (smart_home_device_service_t *)user_data;
     char room[32] = "";
     int brightness = 0;
     int on = 0;
@@ -380,7 +384,7 @@ static int set_light_tool(const agent_tool_call_t *call,
         ret = json_get_int(call->arguments_json, "\"brightness\"", &brightness);
     }
     if (ret == AGENT_OK) {
-        ret = smart_home_device_set_light(state, room, on, brightness);
+        ret = smart_home_device_service_set_light(service, room, on, brightness);
     }
 
     snprintf(output,
@@ -402,8 +406,9 @@ static int set_ac_tool(const agent_tool_call_t *call,
                        void *user_data)
 {
     static char output[256];
-    smart_home_state_t *state = (smart_home_state_t *)user_data;
-    smart_home_device_t *ac;
+    smart_home_device_service_t *service =
+        (smart_home_device_service_t *)user_data;
+    smart_home_device_t ac = {0};
     char room[32] = "";
     char mode_str[16] = "";
     char fan_speed_str[16] = "";
@@ -413,7 +418,7 @@ static int set_ac_tool(const agent_tool_call_t *call,
     int on = 0;
     int ret;
 
-    if (!state) {
+    if (!service) {
         result->status = AGENT_ERROR_INVALID;
         result->content_json = "{\"ok\":false}";
         result->error_message = "set_ac failed";
@@ -421,14 +426,15 @@ static int set_ac_tool(const agent_tool_call_t *call,
     }
 
     ret = json_get_string(call->arguments_json, "\"room\"", room, sizeof(room));
-    ac = ret == AGENT_OK ?
-        smart_home_device_find_first(state, room, SMART_HOME_DEVICE_AC) : NULL;
-    if (ret == AGENT_OK && !ac) {
-        ret = AGENT_ERROR_NOTFOUND;
+    if (ret == AGENT_OK) {
+        ret = smart_home_device_service_find_first(service,
+                                                   room,
+                                                   SMART_HOME_DEVICE_AC,
+                                                   &ac);
     }
-    temperature = ac ? ac->temperature : 26;
-    mode = ac ? ac->ac_mode : 0;
-    fan_speed = ac ? ac->ac_fan_speed : 3;
+    temperature = ret == AGENT_OK ? ac.temperature : 26;
+    mode = ret == AGENT_OK ? ac.ac_mode : 0;
+    fan_speed = ret == AGENT_OK ? ac.ac_fan_speed : 3;
 
     if (ret == AGENT_OK) {
         ret = json_get_bool(call->arguments_json, "\"on\"", &on);
@@ -437,7 +443,7 @@ static int set_ac_tool(const agent_tool_call_t *call,
         if (json_get_int(call->arguments_json,
                          "\"temperature\"",
                          &temperature) != AGENT_OK) {
-            temperature = ac->temperature;
+            temperature = ac.temperature;
         }
         if (json_get_string(call->arguments_json,
                             "\"mode\"",
@@ -451,12 +457,18 @@ static int set_ac_tool(const agent_tool_call_t *call,
                             sizeof(fan_speed_str)) == AGENT_OK) {
             fan_speed = smart_home_ac_parse_fan_speed(fan_speed_str);
         }
-        ret = smart_home_device_set_ac(state,
-                                       room,
-                                       on,
-                                       mode,
-                                       fan_speed,
-                                       temperature);
+        ret = smart_home_device_service_set_ac(service,
+                                               room,
+                                               on,
+                                               mode,
+                                               fan_speed,
+                                               temperature);
+        if (ret == AGENT_OK) {
+            (void)smart_home_device_service_find_first(service,
+                                                       room,
+                                                       SMART_HOME_DEVICE_AC,
+                                                       &ac);
+        }
     }
 
     snprintf(output,
@@ -466,9 +478,9 @@ static int set_ac_tool(const agent_tool_call_t *call,
              ret == AGENT_OK ? "true" : "false",
              room[0] ? room : "",
              on ? "true" : "false",
-             ac ? ac->temperature : temperature,
-             smart_home_ac_mode_name(ac ? ac->ac_mode : mode),
-             smart_home_ac_fan_speed_name(ac ? ac->ac_fan_speed : fan_speed));
+             ac.temperature,
+             smart_home_ac_mode_name(ac.ac_mode),
+             smart_home_ac_fan_speed_name(ac.ac_fan_speed));
 
     result->status = ret;
     result->content_json = output;
@@ -481,16 +493,19 @@ static int run_scene_tool(const agent_tool_call_t *call,
                           void *user_data)
 {
     static char output[1024];
-    smart_home_state_t *state = (smart_home_state_t *)user_data;
+    smart_home_device_service_t *service =
+        (smart_home_device_service_t *)user_data;
     char scene[32] = "";
     int ret;
 
     ret = json_get_string(call->arguments_json, "\"scene\"", scene, sizeof(scene));
     if (ret == AGENT_OK) {
-        ret = smart_home_device_run_scene(state, scene);
+        ret = smart_home_device_service_run_scene(service, scene);
     }
     if (ret == AGENT_OK) {
-        ret = smart_home_device_build_status_json(state, output, sizeof(output));
+        ret = smart_home_device_service_build_snapshot_json(service,
+                                                            output,
+                                                            sizeof(output));
     } else {
         snprintf(output,
                  sizeof(output),
@@ -697,11 +712,12 @@ static int register_local_tool(agent_t *agent,
     return agent_register_tool(agent, &tool);
 }
 
-int smart_home_tools_register(agent_t *agent, smart_home_state_t *state)
+int smart_home_tools_register(agent_t *agent,
+                              smart_home_device_service_t *device_service)
 {
     int ret;
 
-    if (!agent || !state) {
+    if (!agent || !device_service) {
         return AGENT_ERROR_INVALID;
     }
 
@@ -711,7 +727,7 @@ int smart_home_tools_register(agent_t *agent, smart_home_state_t *state)
                               SCHEMA_GET_HOME_STATUS,
                               SMART_HOME_TOOL_CATEGORY_QUERY,
                               status_tool,
-                              state,
+                              device_service,
                               AGENT_TOOL_FLAG_LLM_VISIBLE |
                                   AGENT_TOOL_FLAG_READ_ONLY);
     if (ret != AGENT_OK) {
@@ -724,7 +740,7 @@ int smart_home_tools_register(agent_t *agent, smart_home_state_t *state)
                               SCHEMA_GET_WEATHER,
                               SMART_HOME_TOOL_CATEGORY_QUERY,
                               weather_tool,
-                              state,
+                              device_service,
                               AGENT_TOOL_FLAG_LLM_VISIBLE |
                                   AGENT_TOOL_FLAG_READ_ONLY);
     if (ret != AGENT_OK) {
@@ -737,7 +753,7 @@ int smart_home_tools_register(agent_t *agent, smart_home_state_t *state)
                               SCHEMA_SET_LIGHT,
                               SMART_HOME_TOOL_CATEGORY_CONTROL,
                               set_light_tool,
-                              state,
+                              device_service,
                               AGENT_TOOL_FLAG_LLM_VISIBLE |
                                   AGENT_TOOL_FLAG_SIDE_EFFECT);
     if (ret != AGENT_OK) {
@@ -750,7 +766,7 @@ int smart_home_tools_register(agent_t *agent, smart_home_state_t *state)
                               SCHEMA_SET_AC,
                               SMART_HOME_TOOL_CATEGORY_CONTROL,
                               set_ac_tool,
-                              state,
+                              device_service,
                               AGENT_TOOL_FLAG_LLM_VISIBLE |
                                   AGENT_TOOL_FLAG_SIDE_EFFECT);
     if (ret != AGENT_OK) {
@@ -763,7 +779,7 @@ int smart_home_tools_register(agent_t *agent, smart_home_state_t *state)
                               SCHEMA_RUN_SCENE,
                               SMART_HOME_TOOL_CATEGORY_CONTROL,
                               run_scene_tool,
-                              state,
+                              device_service,
                               AGENT_TOOL_FLAG_LLM_VISIBLE |
                                   AGENT_TOOL_FLAG_SIDE_EFFECT);
     if (ret != AGENT_OK) {
@@ -776,7 +792,7 @@ int smart_home_tools_register(agent_t *agent, smart_home_state_t *state)
                               SCHEMA_SET_TIMER,
                               SMART_HOME_TOOL_CATEGORY_CONTROL,
                               set_timer_tool,
-                              state,
+                              device_service,
                               AGENT_TOOL_FLAG_LLM_VISIBLE |
                                   AGENT_TOOL_FLAG_SIDE_EFFECT);
     if (ret != AGENT_OK) {
@@ -789,7 +805,7 @@ int smart_home_tools_register(agent_t *agent, smart_home_state_t *state)
                               SCHEMA_LIST_TIMERS,
                               SMART_HOME_TOOL_CATEGORY_QUERY,
                               list_timers_tool,
-                              state,
+                              device_service,
                               AGENT_TOOL_FLAG_LLM_VISIBLE |
                                   AGENT_TOOL_FLAG_READ_ONLY);
     if (ret != AGENT_OK) {
@@ -802,7 +818,7 @@ int smart_home_tools_register(agent_t *agent, smart_home_state_t *state)
                                SCHEMA_CANCEL_TIMER,
                                SMART_HOME_TOOL_CATEGORY_CONTROL,
                                cancel_timer_tool,
-                               state,
+                               device_service,
                                AGENT_TOOL_FLAG_LLM_VISIBLE |
                                    AGENT_TOOL_FLAG_SIDE_EFFECT);
 }

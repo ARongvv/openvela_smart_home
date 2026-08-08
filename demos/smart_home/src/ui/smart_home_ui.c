@@ -68,10 +68,10 @@ static int handle_env_command(smart_home_agent_app_t *app, const char *input)
             return 1;
         }
 
-        ret = smart_home_device_set_environment(state,
-                                                temperature,
-                                                humidity,
-                                                ambient_light);
+        ret = smart_home_device_service_set_environment(&app->device_service,
+                                                        temperature,
+                                                        humidity,
+                                                        ambient_light);
         if (ret != AGENT_OK) {
             printf("env update failed: %d\n", ret);
             return 1;

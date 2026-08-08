@@ -270,28 +270,16 @@ static void ctrl_fan_cb(lv_event_t *event)
 static void ctrl_confirm_cb(lv_event_t *event)
 {
     smart_home_lvgl_t *ui = (smart_home_lvgl_t *)lv_event_get_user_data(event);
-    smart_home_device_t *device;
 
-    if (!ui || !ui->device_state) {
+    if (!ui || !ui->app) {
         return;
     }
 
-    device = smart_home_device_find_by_id(ui->device_state, ui->ctrl_device_id);
-    if (!device) {
+    if (smart_home_device_service_set_device_control(
+            &ui->app->device_service, ui->ctrl_device_id,
+            ui->ctrl_pending_on, ui->ctrl_pending_val,
+            ui->ctrl_pending_mode, ui->ctrl_pending_fan_speed) != AGENT_OK) {
         return;
-    }
-
-    device->on = ui->ctrl_pending_on ? 1 : 0;
-    if (device->type == SMART_HOME_DEVICE_AC) {
-        if (device->on) {
-            device->ac_mode = ui->ctrl_pending_mode;
-            device->ac_fan_speed = ui->ctrl_pending_fan_speed;
-            if (device->ac_mode != 2 && device->ac_mode != 3) {
-                device->temperature = ui->ctrl_pending_val;
-            }
-        }
-    } else {
-        device->brightness = device->on ? ui->ctrl_pending_val : 0;
     }
 
     smart_home_lvgl_refresh_cards(ui);
@@ -305,7 +293,7 @@ static void ctrl_edit_cb(lv_event_t *event)
     smart_home_lvgl_t *ui = (smart_home_lvgl_t *)lv_event_get_user_data(event);
     smart_home_device_t *device;
 
-    if (!ui || !ui->device_state) {
+    if (!ui || !ui->app) {
         return;
     }
 
@@ -324,11 +312,12 @@ static void ctrl_delete_cb(lv_event_t *event)
 {
     smart_home_lvgl_t *ui = (smart_home_lvgl_t *)lv_event_get_user_data(event);
 
-    if (!ui || !ui->device_state) {
+    if (!ui || !ui->app || !ui->device_state) {
         return;
     }
 
-    smart_home_device_remove(ui->device_state, ui->ctrl_device_id);
+    smart_home_device_service_remove(&ui->app->device_service,
+                                     ui->ctrl_device_id);
     if (ui->ctrl_popup) {
         lv_obj_add_flag(ui->ctrl_popup, LV_OBJ_FLAG_HIDDEN);
     }
@@ -379,7 +368,7 @@ static void env_confirm_cb(lv_event_t *event)
     int humidity;
     int ambient_light;
 
-    if (!ui || !ui->device_state) {
+    if (!ui || !ui->app || !ui->device_state) {
         return;
     }
 
@@ -396,10 +385,10 @@ static void env_confirm_cb(lv_event_t *event)
         ambient_light = ui->env_pending_value;
     }
 
-    smart_home_device_set_environment(state,
-                                      temperature,
-                                      humidity,
-                                      ambient_light);
+    smart_home_device_service_set_environment(&ui->app->device_service,
+                                              temperature,
+                                              humidity,
+                                              ambient_light);
     smart_home_lvgl_refresh_cards(ui);
     if (ui->env_popup) {
         lv_obj_add_flag(ui->env_popup, LV_OBJ_FLAG_HIDDEN);
@@ -423,7 +412,7 @@ static void device_editor_confirm_cb(lv_event_t *event)
     const char *room;
     int ret;
 
-    if (!ui || !ui->device_state || !ui->device_name_input ||
+    if (!ui || !ui->app || !ui->device_state || !ui->device_name_input ||
         !ui->device_room_dd) {
         return;
     }
@@ -440,12 +429,13 @@ static void device_editor_confirm_cb(lv_event_t *event)
         }
         type = smart_home_device_type_from_index(lv_dropdown_get_selected(
             ui->device_type_dd));
-        ret = smart_home_device_add(ui->device_state, room, name, type, NULL);
+        ret = smart_home_device_service_add(&ui->app->device_service,
+                                            room, name, type, NULL);
     } else {
-        ret = smart_home_device_update_meta(ui->device_state,
-                                            ui->device_edit_id,
-                                            room,
-                                            name);
+        ret = smart_home_device_service_update_meta(&ui->app->device_service,
+                                                    ui->device_edit_id,
+                                                    room,
+                                                    name);
     }
 
     if (ret != AGENT_OK) {

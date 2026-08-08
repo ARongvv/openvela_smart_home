@@ -47,7 +47,30 @@ target_include_directories(test_config_store PRIVATE
 
 target_link_libraries(test_config_store PRIVATE m)
 
+add_executable(test_device_service
+    test_device_service.c
+    ${SMART_HOME_SRC_DIR}/device/smart_home_device.c
+    ${SMART_HOME_SRC_DIR}/device/smart_home_device_service.c
+    ${CJSON_SRC}
+)
+
+target_compile_definitions(test_device_service PRIVATE
+    FAR=
+    _POSIX_C_SOURCE=200809L
+)
+
+target_include_directories(test_device_service PRIVATE
+    ${SMART_HOME_SRC_DIR}/config
+    ${SMART_HOME_SRC_DIR}/device
+    ${CJSON_INC}
+    ${CAGENT_INC}
+)
+
+find_package(Threads REQUIRED)
+target_link_libraries(test_device_service PRIVATE m Threads::Threads)
+
 include(CTest)
 if(BUILD_TESTING)
     add_test(NAME config_store COMMAND test_config_store)
+    add_test(NAME device_service COMMAND test_device_service)
 endif()

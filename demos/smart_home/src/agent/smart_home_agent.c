@@ -151,6 +151,13 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
     memset(app, 0, sizeof(*app));
     smart_home_status_init(&app->system_status);
     smart_home_device_init(&app->device_state);
+    ret = smart_home_device_service_init(&app->device_service,
+                                         &app->device_state);
+    if (ret != AGENT_OK) {
+        app->system_status.agent_status = ret;
+        smart_home_status_error(app, "Device service", ret);
+        return ret;
+    }
     smart_home_skill_store_init(&app->skill_store);
     smart_home_model_config_default(&app->model_config);
 
@@ -186,7 +193,7 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
         smart_home_status_error(app, "Skills", ret);
     }
 
-    ret = smart_home_tools_register(app->agent, &app->device_state);
+    ret = smart_home_tools_register(app->agent, &app->device_service);
     app->system_status.tools_status = ret;
     if (ret != AGENT_OK) {
         smart_home_status_error(app, "Tools", ret);
@@ -275,6 +282,7 @@ void smart_home_agent_app_deinit(smart_home_agent_app_t *app)
         agent_destroy(app->agent);
     }
     smart_home_skill_store_deinit(&app->skill_store);
+    smart_home_device_service_deinit(&app->device_service);
 #ifdef SMART_HOME_HAS_REMOTE_TOOLS
     if (app->agent_mutex_initialized) {
         pthread_mutex_destroy(&app->agent_mutex);

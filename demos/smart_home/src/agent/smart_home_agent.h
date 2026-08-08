@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../device/smart_home_device.h"
+#include "../device/smart_home_device_service.h"
 #include "../net/smart_home_network.h"
 #include "../skills/smart_home_skill_loader.h"
 #include "smart_home_tool_metadata.h"
@@ -51,6 +51,7 @@ typedef struct smart_home_mcp_bridge smart_home_mcp_bridge_t;
 typedef struct {
     agent_t *agent;
     smart_home_state_t device_state;
+    smart_home_device_service_t device_service;
     smart_home_skill_store_t skill_store;
     smart_home_model_config_t model_config;
     smart_home_system_status_t system_status;
