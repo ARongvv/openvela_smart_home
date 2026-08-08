@@ -378,7 +378,7 @@ cd ..
 首次构建 ESP32-S3-BOX-3 时 HAL 可能需要补丁脚本；详见 [docs/dual-platform-guide.md](docs/dual-platform-guide.md#63-esp-hal-补丁)。
 
 板端 Wi-Fi 和运行：
-
+连接手机热点
 ```text
 nsh> ifup wlan0
 nsh> wapi psk wlan0 88888888 3
@@ -388,6 +388,17 @@ nsh> renew wlan0
 nsh> smart_home
 nsh> smart_home "打开客厅灯，亮度35%"
 ```
+或者实验室网络
+```text
+nsh> ifup wlan0
+nsh> wapi psk wlan0 SWUNBS552 3
+nsh> wapi essid wlan0 BS552 1
+nsh> renew wlan0
+
+nsh> smart_home
+nsh> smart_home "打开客厅灯，亮度35%"
+```
+
 
 真机 System Status 会把平台显示为 `ESP32-S3 Wi-Fi`，网络行显示当前可达性，例如 `Online (wlan0)` 或 `DNS failed (wlan0)`；Wi-Fi 行只显示真机无线关联细节。
 
