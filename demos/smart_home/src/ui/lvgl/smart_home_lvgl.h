@@ -2,8 +2,8 @@
  * smart_home LVGL UI — main header.
  *
  * Provides types and public API for the multi-screen LVGL smart home UI.
- * All LVGL widget operations are thread-safe — externally triggered updates
- * are dispatched via lv_async_call to the LVGL thread.
+ * LVGL is owned exclusively by the UI thread. Agent workers enqueue plain C
+ * payloads; the UI loop drains them before updating LVGL widgets.
  *
  * Screens: Panel (device management) / Chat (bubbles + tool cards) / Settings
  *
@@ -18,6 +18,7 @@
 
 #include <agent.h>
 #include <lvgl/lvgl.h>
+#include <pthread.h>
 
 #include "../../agent/smart_home_agent.h"
 #include "../../device/smart_home_device.h"
@@ -138,7 +139,11 @@ typedef struct {
     /* Shared application object (agent/tools/device, NOT owned) */
     smart_home_agent_app_t *app;
 
-    /* Pending update queues */
+    /* Pending worker-to-UI messages.  The queue itself contains no LVGL
+     * objects and is protected by pending_mutex. */
+    pthread_mutex_t pending_mutex;
+    void *pending_head;
+    void *pending_tail;
     int pending_tool_count;
     int request_inflight;
 } smart_home_lvgl_t;
@@ -157,11 +162,17 @@ void smart_home_lvgl_show(smart_home_lvgl_t *ui);
 /** Tear down all screens and free state. */
 void smart_home_lvgl_deinit(smart_home_lvgl_t *ui);
 
-/** Refresh device cards from current device_state. LVGL-thread safe. */
+/** Refresh device cards from current device_state. UI owner thread only. */
 void smart_home_lvgl_refresh_cards(smart_home_lvgl_t *ui);
 
-/** cAGENT event callback — dispatches to LVGL thread internally. */
+/** cAGENT event callback — queues an update for the LVGL thread. */
 void smart_home_lvgl_event_cb(const agent_event_t *event, void *user_data);
+
+/** Apply queued worker updates.  Must be called by the LVGL owner thread. */
+void smart_home_lvgl_process_pending(smart_home_lvgl_t *ui);
+
+/** Discard queued worker updates during UI teardown. */
+void smart_home_lvgl_discard_pending(smart_home_lvgl_t *ui);
 
 /** Run LVGL backend: init LVGL, show screens, enter lv_timer_handler loop. */
 int smart_home_lvgl_run(smart_home_agent_app_t *app, const char *initial_input);

@@ -28,6 +28,8 @@
 #define SMART_HOME_TOUCH_PATH "/dev/input0"
 #endif
 
+#define SMART_HOME_LVGL_QUEUE_POLL_MS 10u
+
 smart_home_lvgl_t *smart_home_lvgl_init(smart_home_agent_app_t *app)
 {
     smart_home_lvgl_t *ui;
@@ -40,6 +42,11 @@ smart_home_lvgl_t *smart_home_lvgl_init(smart_home_agent_app_t *app)
     ui->app = app;
     ui->device_state = app ? &app->device_state : NULL;
     ui->active_tab = SMART_HOME_TAB_PANEL;
+
+    if (pthread_mutex_init(&ui->pending_mutex, NULL) != 0) {
+        free(ui);
+        return NULL;
+    }
 
     smart_home_lvgl_build_panel_screen(ui);
     smart_home_lvgl_build_chat_screen(ui);
@@ -73,6 +80,7 @@ void smart_home_lvgl_deinit(smart_home_lvgl_t *ui)
         return;
     }
 
+    smart_home_lvgl_discard_pending(ui);
     smart_home_lvgl_settings_deinit();
     if (ui->screen_panel) {
         lv_obj_del(ui->screen_panel);
@@ -84,14 +92,22 @@ void smart_home_lvgl_deinit(smart_home_lvgl_t *ui)
         lv_obj_del(ui->screen_settings);
     }
 
+    pthread_mutex_destroy(&ui->pending_mutex);
     free(ui);
 }
 
 #ifdef CONFIG_LV_USE_NUTTX_LIBUV
+static void smart_home_lvgl_uv_pending_cb(uv_timer_t *timer)
+{
+    smart_home_lvgl_process_pending((smart_home_lvgl_t *)timer->data);
+}
+
 static void smart_home_lvgl_uv_loop(uv_loop_t *loop,
-                                    lv_nuttx_result_t *result)
+                                    lv_nuttx_result_t *result,
+                                    smart_home_lvgl_t *ui)
 {
     lv_nuttx_uv_t uv_info;
+    uv_timer_t pending_timer;
     void *data;
 
     uv_loop_init(loop);
@@ -107,6 +123,13 @@ static void smart_home_lvgl_uv_loop(uv_loop_t *loop,
 #endif
 
     data = lv_nuttx_uv_init(&uv_info);
+    if (uv_timer_init(loop, &pending_timer) == 0) {
+        pending_timer.data = ui;
+        uv_timer_start(&pending_timer,
+                       smart_home_lvgl_uv_pending_cb,
+                       0,
+                       SMART_HOME_LVGL_QUEUE_POLL_MS);
+    }
     uv_run(loop, UV_RUN_DEFAULT);
     lv_nuttx_uv_deinit(&data);
 }
@@ -196,10 +219,17 @@ int smart_home_lvgl_run(smart_home_agent_app_t *app,
     }
 
 #ifdef CONFIG_LV_USE_NUTTX_LIBUV
-    smart_home_lvgl_uv_loop(&ui_loop, &result);
+    smart_home_lvgl_uv_loop(&ui_loop, &result, ui);
 #else
     for (;;) {
-        uint32_t idle = lv_timer_handler();
+        uint32_t idle;
+
+        smart_home_lvgl_process_pending(ui);
+        idle = lv_timer_handler();
+        smart_home_lvgl_process_pending(ui);
+        if (idle == 0 || idle > SMART_HOME_LVGL_QUEUE_POLL_MS) {
+            idle = SMART_HOME_LVGL_QUEUE_POLL_MS;
+        }
         usleep((idle ? idle : 1) * 1000);
     }
 #endif

@@ -21,17 +21,17 @@
 
 typedef struct {
     smart_home_lvgl_t *ui;
-    char input[SMART_HOME_INPUT_SIZE];
-} agent_job_t;
-
-typedef struct {
-    smart_home_lvgl_t *ui;
     int ret;
     char output[SMART_HOME_OUTPUT_SIZE];
 } agent_done_t;
 
 typedef struct {
     smart_home_lvgl_t *ui;
+    agent_done_t *done;
+    char input[SMART_HOME_INPUT_SIZE];
+} agent_job_t;
+
+typedef struct {
     agent_event_type_t type;
     uint32_t iteration;
     int error_code;
@@ -39,6 +39,20 @@ typedef struct {
     char tool_name[64];
     char tool_call_id[64];
 } ui_event_payload_t;
+
+typedef enum {
+    UI_PENDING_EVENT = 0,
+    UI_PENDING_DONE,
+} ui_pending_type_t;
+
+typedef struct ui_pending_item {
+    struct ui_pending_item *next;
+    ui_pending_type_t type;
+    union {
+        ui_event_payload_t event;
+        agent_done_t *done;
+    } data;
+} ui_pending_item_t;
 
 #ifdef CONFIG_SMART_HOME_DEMO_DEBUG_LOG
 static void agent_worker_log_context(const char *stage,
@@ -100,9 +114,32 @@ static void agent_worker_log_context(const char *stage,
 }
 #endif
 
-static void agent_done_async_cb(void *data)
+static int agent_ui_enqueue(smart_home_lvgl_t *ui, ui_pending_item_t *item)
 {
-    agent_done_t *done = (agent_done_t *)data;
+    int ret;
+
+    if (!ui || !item) {
+        return -1;
+    }
+
+    ret = pthread_mutex_lock(&ui->pending_mutex);
+    if (ret != 0) {
+        return -ret;
+    }
+
+    item->next = NULL;
+    if (ui->pending_tail) {
+        ((ui_pending_item_t *)ui->pending_tail)->next = item;
+    } else {
+        ui->pending_head = item;
+    }
+    ui->pending_tail = item;
+    pthread_mutex_unlock(&ui->pending_mutex);
+    return 0;
+}
+
+static void agent_done_apply(agent_done_t *done)
+{
     smart_home_lvgl_t *ui = done ? done->ui : NULL;
 
     if (!done) {
@@ -148,6 +185,7 @@ static void *agent_worker_main(void *arg)
 {
     agent_job_t *job = (agent_job_t *)arg;
     agent_done_t *done;
+    ui_pending_item_t *item;
 
     if (!job) {
         return NULL;
@@ -157,16 +195,7 @@ static void *agent_worker_main(void *arg)
     agent_worker_log_context("start", job->ui ? job->ui->app : NULL);
 #endif
 
-    done = (agent_done_t *)calloc(1, sizeof(*done));
-    if (!done) {
-        if (job->ui) {
-            job->ui->request_inflight = 0;
-        }
-        free(job);
-        return NULL;
-    }
-
-    done->ui = job->ui;
+    done = job->done;
     done->ret = smart_home_agent_run(job->ui->app,
                                      job->input,
                                      done->output,
@@ -174,7 +203,21 @@ static void *agent_worker_main(void *arg)
 #ifdef CONFIG_SMART_HOME_DEMO_DEBUG_LOG
     agent_worker_log_context("done", job->ui ? job->ui->app : NULL);
 #endif
-    lv_async_call(agent_done_async_cb, done);
+    item = (ui_pending_item_t *)calloc(1, sizeof(*item));
+    if (item) {
+        item->type = UI_PENDING_DONE;
+        item->data.done = done;
+        if (agent_ui_enqueue(job->ui, item) == 0) {
+            free(job);
+            return NULL;
+        }
+
+        free(item);
+    }
+
+    /* No LVGL call is permitted from this worker.  The only failure path
+     * here is heap/mutex exhaustion, where a UI completion cannot be queued. */
+    free(done);
     free(job);
     return NULL;
 }
@@ -183,6 +226,7 @@ int smart_home_lvgl_submit_agent_job(smart_home_lvgl_t *ui, const char *text)
 {
     pthread_t tid;
     agent_job_t *job;
+    agent_done_t *done;
     int ret;
 
     if (!ui || !ui->app || !text || !text[0]) {
@@ -200,8 +244,17 @@ int smart_home_lvgl_submit_agent_job(smart_home_lvgl_t *ui, const char *text)
         return AGENT_ERROR_NOMEM;
     }
 
+    done = (agent_done_t *)calloc(1, sizeof(*done));
+    if (!done) {
+        free(job);
+        smart_home_lvgl_append_error_bubble(ui, "Not enough memory to start Agent worker.");
+        return AGENT_ERROR_NOMEM;
+    }
+
     job->ui = ui;
+    job->done = done;
     strncpy(job->input, text, sizeof(job->input) - 1);
+    done->ui = ui;
     ui->request_inflight = 1;
 
     {
@@ -214,6 +267,7 @@ int smart_home_lvgl_submit_agent_job(smart_home_lvgl_t *ui, const char *text)
     }
     if (ret != 0) {
         ui->request_inflight = 0;
+        free(done);
         free(job);
         smart_home_lvgl_append_error_bubble(ui, "Failed to create Agent worker.");
         return AGENT_ERROR;
@@ -223,18 +277,10 @@ int smart_home_lvgl_submit_agent_job(smart_home_lvgl_t *ui, const char *text)
     return AGENT_OK;
 }
 
-static void ui_event_async_cb(void *data)
+static void ui_event_apply(smart_home_lvgl_t *ui,
+                           const ui_event_payload_t *payload)
 {
-    ui_event_payload_t *payload = (ui_event_payload_t *)data;
-    smart_home_lvgl_t *ui;
-
-    if (!payload) {
-        return;
-    }
-
-    ui = payload->ui;
-    if (!ui) {
-        free(payload);
+    if (!ui || !payload) {
         return;
     }
 
@@ -274,13 +320,12 @@ static void ui_event_async_cb(void *data)
         break;
     }
 
-    free(payload);
 }
 
 void smart_home_lvgl_event_cb(const agent_event_t *event, void *user_data)
 {
     smart_home_lvgl_t *ui = (smart_home_lvgl_t *)user_data;
-    ui_event_payload_t *payload;
+    ui_pending_item_t *item;
 
     if (!ui || !event) {
         return;
@@ -295,29 +340,92 @@ void smart_home_lvgl_event_cb(const agent_event_t *event, void *user_data)
            event->message ? event->message : "-");
 #endif
 
-    payload = (ui_event_payload_t *)calloc(1, sizeof(*payload));
-    if (!payload) {
+    item = (ui_pending_item_t *)calloc(1, sizeof(*item));
+    if (!item) {
         return;
     }
 
-    payload->ui = ui;
-    payload->type = event->type;
-    payload->iteration = event->iteration;
-    payload->error_code = event->error_code;
+    item->type = UI_PENDING_EVENT;
+    item->data.event.type = event->type;
+    item->data.event.iteration = event->iteration;
+    item->data.event.error_code = event->error_code;
 
     if (event->message) {
-        strncpy(payload->message, event->message, sizeof(payload->message) - 1);
+        strncpy(item->data.event.message,
+                event->message,
+                sizeof(item->data.event.message) - 1);
     }
     if (event->tool_name) {
-        strncpy(payload->tool_name,
+        strncpy(item->data.event.tool_name,
                 event->tool_name,
-                sizeof(payload->tool_name) - 1);
+                sizeof(item->data.event.tool_name) - 1);
     }
     if (event->tool_call_id) {
-        strncpy(payload->tool_call_id,
+        strncpy(item->data.event.tool_call_id,
                 event->tool_call_id,
-                sizeof(payload->tool_call_id) - 1);
+                sizeof(item->data.event.tool_call_id) - 1);
     }
 
-    lv_async_call(ui_event_async_cb, payload);
+    if (agent_ui_enqueue(ui, item) != 0) {
+        free(item);
+    }
+}
+
+void smart_home_lvgl_process_pending(smart_home_lvgl_t *ui)
+{
+    ui_pending_item_t *item;
+
+    if (!ui) {
+        return;
+    }
+
+    for (;;) {
+        if (pthread_mutex_lock(&ui->pending_mutex) != 0) {
+            return;
+        }
+
+        item = (ui_pending_item_t *)ui->pending_head;
+        if (item) {
+            ui->pending_head = item->next;
+            if (!ui->pending_head) {
+                ui->pending_tail = NULL;
+            }
+        }
+        pthread_mutex_unlock(&ui->pending_mutex);
+
+        if (!item) {
+            return;
+        }
+
+        if (item->type == UI_PENDING_DONE) {
+            agent_done_apply(item->data.done);
+        } else {
+            ui_event_apply(ui, &item->data.event);
+        }
+        free(item);
+    }
+}
+
+void smart_home_lvgl_discard_pending(smart_home_lvgl_t *ui)
+{
+    ui_pending_item_t *item;
+    ui_pending_item_t *next;
+
+    if (!ui || pthread_mutex_lock(&ui->pending_mutex) != 0) {
+        return;
+    }
+
+    item = (ui_pending_item_t *)ui->pending_head;
+    ui->pending_head = NULL;
+    ui->pending_tail = NULL;
+    pthread_mutex_unlock(&ui->pending_mutex);
+
+    while (item) {
+        next = item->next;
+        if (item->type == UI_PENDING_DONE) {
+            free(item->data.done);
+        }
+        free(item);
+        item = next;
+    }
 }
