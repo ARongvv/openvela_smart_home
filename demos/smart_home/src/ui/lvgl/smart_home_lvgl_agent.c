@@ -17,7 +17,9 @@
 
 #include "netutils/netlib.h"
 
-#define SMART_HOME_AGENT_WORKER_STACK_SIZE 65536u
+/* Temporary BOX-3 memory-pressure A/B test: match the successful console
+ * smart_home task stack instead of reserving 64 KiB for each chat worker. */
+#define SMART_HOME_AGENT_WORKER_STACK_SIZE 32768u
 
 typedef struct {
     smart_home_lvgl_t *ui;
