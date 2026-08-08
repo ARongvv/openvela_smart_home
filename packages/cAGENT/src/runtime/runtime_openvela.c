@@ -302,12 +302,21 @@ ssize_t ov_tls_write(ov_tls_ctx_t *ctx, const void *buffer, size_t length,
 
 void ov_tls_ctx_free(ov_tls_ctx_t *ctx)
 {
+    int fd;
+
     if (!ctx) {
         return;
     }
 
+    fd = ctx->net.fd;
+    if (fd >= 0) {
+        ov_tls_diag("phase=tcp close_start fd=%d", fd);
+    }
     mbedtls_ssl_close_notify(&ctx->ssl);
     mbedtls_net_free(&ctx->net);
+    if (fd >= 0) {
+        ov_tls_diag("phase=tcp close_done fd=%d", fd);
+    }
     mbedtls_ssl_free(&ctx->ssl);
     mbedtls_ssl_config_free(&ctx->cfg);
     mbedtls_ctr_drbg_free(&ctx->ctr_drbg);
