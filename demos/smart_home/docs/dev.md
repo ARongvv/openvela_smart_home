@@ -1008,3 +1008,87 @@ bash openvela_smarthome/scripts/fix_box3_spinlock_initializer.sh &
 rm nuttx/.config
 ./build.sh vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/ -j8
 ```
+
+## 10. LVGL 模式与局域网/LLM 联调隔离（2026-08）
+
+### 10.1 现象
+
+BOX-3 已通过 `wapi.conf` 连接局域网，`wlan0` 地址为
+`192.168.1.103`。在 LVGL 模式运行 `smart_home` 后，电脑无法继续
+ping 该地址；在临时 Console 模式运行同一应用时，ping 保持稳定。
+
+为排除启动时重连 Wi-Fi 的可能性，在 `smart_home_network_init()` 的
+入口和退出处增加了临时串口日志。LVGL 模式的记录为：
+
+```text
+[smart_home_net] init-begin if=wlan0 ip=192.168.1.103 gateway=192.168.1.1 \
+  result=0 init=1 ip_status=1 dns=1 online=0
+[smart_home_net] init-end if=wlan0 ip=192.168.1.103 gateway=192.168.1.1 \
+  result=0 init=0 ip_status=0 dns=0 online=1
+```
+
+这证明 Wi-Fi 地址、网关和 DNS 探测在网络初始化阶段均正常；ping
+失效发生在其后的应用初始化或 LVGL 运行阶段，而不是 SSID、DHCP 或
+默认网关配置错误。
+
+### 10.2 Console 对照组
+
+临时配置保持 App bridge 启用，并将 UI choice 切为 Console：
+
+```text
+CONFIG_SMART_HOME_APP_BRIDGE=y
+CONFIG_SMART_HOME_DEMO_UI_CONSOLE=y
+# CONFIG_SMART_HOME_DEMO_UI_LVGL is not set
+```
+
+此模式仍会启动 Wi-Fi、Agent、模型、MCP、技能、工具和 App bridge，
+但不会加载 LVGL、FreeType、字体与 LCD 刷新循环。板端日志同样显示
+`init-end` 成功，且电脑可持续 ping `192.168.1.103`。
+
+Console 模式还完成了 bridge 的 HTTP 冒烟验证：
+
+```sh
+curl -i -H "Authorization: Bearer <app_bridge_token>" \
+  http://192.168.1.103:8080/v1/home/snapshot
+```
+
+返回 `200 OK`、三台设备快照和 `revision: 0`。随后执行：
+
+```sh
+curl -i -X POST http://192.168.1.103:8080/v1/commands \
+  -H "Authorization: Bearer <app_bridge_token>" \
+  -H "Content-Type: application/json" \
+  -d '{"deviceId":"1","action":"set_brightness","value":60}'
+```
+
+返回 `202 Accepted` 与 `revision: 1`；再次读取 snapshot 和 history，
+设备状态及 `device_state_changed` 事件均一致。这说明局域网、HTTP
+监听、鉴权、状态服务和事件历史在非 LVGL 运行时可正常工作。
+
+### 10.3 当前结论与 LLM 假设
+
+已验证的结论：LVGL 是“ping 在应用运行后失效”的必要条件之一；
+Agent/MCP/App bridge 的基础启动不是该现象的充分条件。
+
+尚未证实、但优先级很高的假设：此前 LVGL 模式下偶发的云端 LLM
+连接失败，可能同样由 LVGL 启动后造成的堆内存、任务栈、lwIP 收包
+缓冲或任务调度压力引起。它不能替代第 1 节已修复的 mbedTLS 熵源问题：
+两者应作为独立故障分类处理。
+
+尤其不能仅凭 Console 模式的 HTTP 成功，就断言 Console 模式的 LLM
+HTTPS 调用也已经成功；必须对同一条 LLM 请求做 A/B 对照。
+
+### 10.4 后续验证矩阵
+
+1. Console 模式执行固定 LLM 提示词，记录 TLS 诊断、HTTP 状态和
+   Agent 结果。
+2. 仅切换为 LVGL，使用相同后端、网络和提示词，再记录 TLS 诊断。
+3. 在 LVGL 启动前、Agent 初始化后、bridge 启动后和 LVGL 首帧后记录
+   可用堆、最大连续块、任务栈余量及 `wlan0` 状态。
+4. 若仅 LVGL 失败，依次降低 FreeType 字形缓存、draw buffer、应用与
+   LVGL worker 栈，观察 ping、HTTP 和 LLM 的恢复点。
+5. 使用第二个 NSH 会话（Telnet）或外部网络探针观察运行中状态；
+   Console UI 会从同一串口 `stdin` 读取命令，不能与串口 NSH 并行。
+
+在资源数据充分前，不应将问题归因于单一模块，也不应以“增大所有
+buffer/stack”作为正式修复；目标是找到最小的资源或调度修正。
