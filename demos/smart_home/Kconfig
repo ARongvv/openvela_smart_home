@@ -62,6 +62,15 @@ config SMART_HOME_APP_BRIDGE_STACKSIZE
     default 8192
     range 4096 32768
 
+config SMART_HOME_APP_BRIDGE_RUN_STACKSIZE
+    int "Mobile app bridge AI run worker stack size"
+    default 65536
+    range 16384 98304
+    help
+      Stack for the worker that runs cAGENT, TLS and the cloud LLM request
+      on behalf of a mobile chat message. This is intentionally separate
+      from the small HTTP accept worker; mbedTLS does not fit in its stack.
+
 endif
 
 config SMART_HOME_NODE_GATEWAY

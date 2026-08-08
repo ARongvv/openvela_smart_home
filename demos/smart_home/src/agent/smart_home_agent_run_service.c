@@ -10,6 +10,10 @@
 #define RUN_ID_SIZE 24
 #define RUN_TEXT_SIZE 512
 
+#ifndef CONFIG_SMART_HOME_APP_BRIDGE_RUN_STACKSIZE
+#define CONFIG_SMART_HOME_APP_BRIDGE_RUN_STACKSIZE 65536
+#endif
+
 struct smart_home_agent_run_service {
     smart_home_agent_app_t *app;
     pthread_t worker;
@@ -83,15 +87,28 @@ int smart_home_agent_run_service_start(smart_home_agent_run_service_t **out,
                                        smart_home_agent_app_t *app)
 {
     smart_home_agent_run_service_t *service;
+    pthread_attr_t attributes;
     if (!out || !app) return AGENT_ERROR_INVALID;
     service = calloc(1u, sizeof(*service));
     if (!service) return AGENT_ERROR_NOMEM;
     service->app = app; service->next_id = 1u; strcpy(service->status, "idle");
     if (pthread_mutex_init(&service->mutex, NULL) != 0 ||
         sem_init(&service->pending, 0, 0) != 0 ||
-        pthread_create(&service->worker, NULL, run_worker, service) != 0) {
+        pthread_attr_init(&attributes) != 0) {
         free(service); return AGENT_ERROR;
     }
+ #ifdef __NuttX__
+    if (pthread_attr_setstacksize(&attributes,
+                                  CONFIG_SMART_HOME_APP_BRIDGE_RUN_STACKSIZE) != 0) {
+        pthread_attr_destroy(&attributes);
+        free(service); return AGENT_ERROR_INVALID;
+    }
+ #endif
+    if (pthread_create(&service->worker, &attributes, run_worker, service) != 0) {
+        pthread_attr_destroy(&attributes);
+        free(service); return AGENT_ERROR;
+    }
+    pthread_attr_destroy(&attributes);
     *out = service; return AGENT_OK;
 }
 
