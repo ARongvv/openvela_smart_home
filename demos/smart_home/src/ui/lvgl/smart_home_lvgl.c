@@ -4,6 +4,7 @@
 
 #include "smart_home_lvgl_internal.h"
 #include "../../smart_home_cpu_debug.h"
+#include "../../smart_home_memory.h"
 
 #include <nuttx/config.h>
 
@@ -81,6 +82,10 @@ void smart_home_lvgl_deinit(smart_home_lvgl_t *ui)
         return;
     }
 
+    if (ui->agent_worker_active) {
+        pthread_join(ui->agent_worker, NULL);
+        ui->agent_worker_active = 0;
+    }
     smart_home_lvgl_discard_pending(ui);
     smart_home_lvgl_settings_deinit();
     if (ui->screen_panel) {
@@ -94,6 +99,7 @@ void smart_home_lvgl_deinit(smart_home_lvgl_t *ui)
     }
 
     pthread_mutex_destroy(&ui->pending_mutex);
+    smart_home_bulk_free(ui->agent_worker_stack_alloc);
     free(ui);
 }
 

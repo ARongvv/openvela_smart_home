@@ -6,12 +6,15 @@
 
 #include "../../config/smart_home_config.h"
 #include "../../smart_home_cpu_debug.h"
+#include "../../smart_home_memory.h"
 #include <cagent/runtime_openvela.h>
 
 #include <arpa/inet.h>
+#include <nuttx/irq.h>
 #include <nuttx/sched.h>
 #include <sched.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -151,6 +154,10 @@ static void agent_done_apply(agent_done_t *done)
     }
 
     if (ui) {
+        if (ui->agent_worker_active) {
+            pthread_join(ui->agent_worker, NULL);
+            ui->agent_worker_active = 0;
+        }
         ui->request_inflight = 0;
 #ifdef CONFIG_SMART_HOME_DEMO_DEBUG_LOG
         printf("[agent] reply(%d): %.200s\n",
@@ -233,7 +240,6 @@ static void *agent_worker_main(void *arg)
 
 int smart_home_lvgl_submit_agent_job(smart_home_lvgl_t *ui, const char *text)
 {
-    pthread_t tid;
     agent_job_t *job;
     agent_done_t *done;
     int ret;
@@ -268,11 +274,40 @@ int smart_home_lvgl_submit_agent_job(smart_home_lvgl_t *ui, const char *text)
 
     {
         pthread_attr_t attr;
+        int attr_ready = 0;
 
-        pthread_attr_init(&attr);
-        pthread_attr_setstacksize(&attr, SMART_HOME_AGENT_WORKER_STACK_SIZE);
-        ret = pthread_create(&tid, &attr, agent_worker_main, job);
-        pthread_attr_destroy(&attr);
+        if (!ui->agent_worker_stack_alloc) {
+            ui->agent_worker_stack_alloc = smart_home_bulk_alloc(
+                SMART_HOME_AGENT_WORKER_STACK_SIZE + STACK_ALIGNMENT - 1u);
+            if (!ui->agent_worker_stack_alloc) {
+                ui->request_inflight = 0;
+                free(done);
+                free(job);
+                smart_home_lvgl_append_error_bubble(
+                    ui, "Not enough PSRAM to start Agent worker.");
+                return AGENT_ERROR_NOMEM;
+            }
+
+            ui->agent_worker_stack = (void *)STACK_ALIGN_UP(
+                (uintptr_t)ui->agent_worker_stack_alloc);
+            ov_mem_region_log("lvgl-agent-worker-stack-base",
+                              ui->agent_worker_stack);
+            smart_home_bulk_diag("lvgl-agent-worker-stack-reserved");
+        }
+
+        ret = pthread_attr_init(&attr);
+        if (ret == 0) {
+            attr_ready = 1;
+            ret = pthread_attr_setstack(&attr, ui->agent_worker_stack,
+                                        SMART_HOME_AGENT_WORKER_STACK_SIZE);
+        }
+        if (ret == 0) {
+            ret = pthread_create(&ui->agent_worker, &attr,
+                                 agent_worker_main, job);
+        }
+        if (attr_ready) {
+            pthread_attr_destroy(&attr);
+        }
     }
     if (ret != 0) {
         ui->request_inflight = 0;
@@ -282,7 +317,7 @@ int smart_home_lvgl_submit_agent_job(smart_home_lvgl_t *ui, const char *text)
         return AGENT_ERROR;
     }
 
-    pthread_detach(tid);
+    ui->agent_worker_active = 1;
     return AGENT_OK;
 }
 

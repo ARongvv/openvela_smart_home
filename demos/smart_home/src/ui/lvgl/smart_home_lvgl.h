@@ -146,6 +146,12 @@ typedef struct {
     void *pending_tail;
     int pending_tool_count;
     int request_inflight;
+
+    /* One reusable PSRAM stack backs the joinable Chat Agent worker. */
+    pthread_t agent_worker;
+    void *agent_worker_stack_alloc;
+    void *agent_worker_stack;
+    int agent_worker_active;
 } smart_home_lvgl_t;
 
 /* ── Public API ─────────────────────────────────────────────── */
