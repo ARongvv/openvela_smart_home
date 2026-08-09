@@ -57,6 +57,9 @@ endif
 
 ifeq ($(CONFIG_CAGENT_RUNTIME_OPENVELA),y)
 CFLAGS += -DCAGENT_RUNTIME_OPENVELA=1
+ifeq ($(CONFIG_ARCH_CHIP_ESP32S3),y)
+CFLAGS += ${INCDIR_PREFIX}$(TOPDIR)/arch/xtensa/src/esp32s3
+endif
 CSRCS += src/runtime/runtime_openvela.c
 endif
 

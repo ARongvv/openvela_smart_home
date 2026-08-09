@@ -13,6 +13,7 @@
 #include "../config/smart_home_config.h"
 #include "../device/smart_home_device.h"
 #include "../smart_home_cpu_debug.h"
+#include <cagent/runtime_openvela.h>
 #include "../skills/smart_home_skills.h"
 #include "../tools/smart_home_tools.h"
 #include "../ui/smart_home_ui.h"
@@ -431,6 +432,7 @@ int smart_home_agent_run(smart_home_agent_app_t *app,
                          char *output,
                          size_t output_size)
 {
+    char stack_marker;
     agent_request_t request;
     agent_response_t response;
     int ret;
@@ -447,6 +449,7 @@ int smart_home_agent_run(smart_home_agent_app_t *app,
     response.output = output;
     response.output_size = output_size;
     smart_home_cpu_debug_log("agent-run-start");
+    ov_mem_region_log("agent-run-stack", &stack_marker);
 
 #ifdef SMART_HOME_HAS_REMOTE_TOOLS
     pthread_mutex_lock(&app->agent_mutex);

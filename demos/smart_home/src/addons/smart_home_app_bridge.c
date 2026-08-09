@@ -4,6 +4,7 @@
 #include "smart_home_gateway_api.h"
 #include "../agent/smart_home_agent_run_service.h"
 #include "../smart_home_cpu_debug.h"
+#include <cagent/runtime_openvela.h>
 
 #include <cagent_addons/ws_frame.h>
 
@@ -122,6 +123,8 @@ static void bridge_event(const smart_home_device_event_t *event, void *user_data
         free(frame);
         return;
     }
+    ov_mem_region_log("bridge-event-payload", payload);
+    ov_mem_region_log("bridge-event-frame", frame);
 
     length = snprintf(payload, payload_size,
                       "{\"type\":\"%s\",\"eventId\":\"%s\",\"revision\":%lu,"
@@ -170,6 +173,8 @@ static void bridge_run_event(const char *type, const char *run_id,
         free(frame);
         return;
     }
+    ov_mem_region_log("bridge-run-payload", payload);
+    ov_mem_region_log("bridge-run-frame", frame);
 
     length = snprintf(payload, payload_size,
                       "{\"type\":\"%s\",\"runId\":\"%s\",\"data\":%s}",
@@ -263,6 +268,8 @@ static int handle_websocket(smart_home_app_bridge_t *bridge, int fd,
         send_http(fd, 503, "{\"error\":{\"code\":\"resource_unavailable\"}}");
         return 0;
     }
+    ov_mem_region_log("bridge-ws-snapshot", snapshot);
+    ov_mem_region_log("bridge-ws-frame", frame);
 
     if (smart_home_device_service_build_snapshot_json(&bridge->app->device_service,
                                                        snapshot,
@@ -312,6 +319,7 @@ static void handle_client(smart_home_app_bridge_t *bridge, int fd)
         send_http(fd, 503, "{\"error\":{\"code\":\"resource_unavailable\"}}");
         goto out;
     }
+    ov_mem_region_log("bridge-http-request", request);
 
     received = recv_request(fd, request, BRIDGE_REQUEST_MAX);
     if (received <= 0) {
@@ -347,6 +355,7 @@ static void handle_client(smart_home_app_bridge_t *bridge, int fd)
         send_http(fd, 503, "{\"error\":{\"code\":\"resource_unavailable\"}}");
         goto out;
     }
+    ov_mem_region_log("bridge-api-response", api_response);
     if (smart_home_gateway_api_handle(bridge->app, &api_request, api_response) != AGENT_OK &&
         api_response->status_code == 0) {
         api_response->status_code = 500;
@@ -369,9 +378,11 @@ out:
 #ifdef CONFIG_SMART_HOME_APP_BRIDGE_WORKER
 static void *bridge_worker(void *argument)
 {
+    char stack_marker;
     smart_home_app_bridge_t *bridge = argument;
 
     smart_home_cpu_debug_log("bridge-worker-start");
+    ov_mem_region_log("bridge-worker-stack", &stack_marker);
 
 #ifdef CONFIG_SMART_HOME_APP_BRIDGE_WORKER_ACCEPT
     while (!bridge->stopping) {
@@ -402,6 +413,7 @@ int smart_home_app_bridge_start(smart_home_app_bridge_t **bridge_out,
     if (!bridge_out || !app) return AGENT_ERROR_INVALID;
     bridge = calloc(1u, sizeof(*bridge));
     if (!bridge) return AGENT_ERROR_NOMEM;
+    ov_mem_region_log("bridge-context", bridge);
     bridge->listen_fd = -1; bridge->websocket_fd = -1; bridge->app = app;
     ret = load_token(bridge->token, sizeof(bridge->token));
     if (ret != AGENT_OK || pthread_mutex_init(&bridge->mutex, NULL) != 0) goto fail;

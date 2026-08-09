@@ -47,6 +47,10 @@ if(COMMAND nuttx_add_library)
 
         if(CONFIG_CAGENT_RUNTIME_OPENVELA)
             target_compile_definitions(cagent PUBLIC CAGENT_RUNTIME_OPENVELA=1)
+            if(CONFIG_ARCH_CHIP_ESP32S3)
+                target_include_directories(cagent PRIVATE
+                    ${NUTTX_DIR}/arch/xtensa/src/esp32s3)
+            endif()
         endif()
 
         if(CONFIG_CAGENT_RUNTIME_OPENVELA_TLS)

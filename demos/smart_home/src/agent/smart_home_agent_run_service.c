@@ -1,6 +1,7 @@
 #include "smart_home_agent_run_service.h"
 #include "smart_home_agent.h"
 #include "../smart_home_cpu_debug.h"
+#include <cagent/runtime_openvela.h>
 
 #include <pthread.h>
 #include <semaphore.h>
@@ -50,12 +51,14 @@ static void notify(smart_home_agent_run_service_t *service, const char *type,
 
 static void *run_worker(void *argument)
 {
+    char stack_marker;
     smart_home_agent_run_service_t *service = argument;
     char input[RUN_TEXT_SIZE];
     char output[RUN_TEXT_SIZE];
     int ret;
 
     smart_home_cpu_debug_log("app-run-worker-start");
+    ov_mem_region_log("app-run-worker-stack", &stack_marker);
     while (sem_wait(&service->pending) == 0) {
         pthread_mutex_lock(&service->mutex);
         if (service->stopping) { pthread_mutex_unlock(&service->mutex); break; }
@@ -94,6 +97,7 @@ int smart_home_agent_run_service_start(smart_home_agent_run_service_t **out,
     if (!out || !app) return AGENT_ERROR_INVALID;
     service = calloc(1u, sizeof(*service));
     if (!service) return AGENT_ERROR_NOMEM;
+    ov_mem_region_log("app-run-service", service);
     service->app = app; service->next_id = 1u; strcpy(service->status, "idle");
     if (pthread_mutex_init(&service->mutex, NULL) != 0 ||
         sem_init(&service->pending, 0, 0) != 0 ||

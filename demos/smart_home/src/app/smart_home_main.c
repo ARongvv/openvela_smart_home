@@ -3,6 +3,7 @@
 #include "../net/smart_home_network.h"
 #include "../smart_home_cpu_debug.h"
 #include "../ui/smart_home_ui.h"
+#include <cagent/runtime_openvela.h>
 #ifdef CONFIG_SMART_HOME_APP_BRIDGE
 #include "../addons/smart_home_app_bridge.h"
 #endif
@@ -16,6 +17,7 @@
 
 int main(int argc, char *argv[])
 {
+    char stack_marker;
     smart_home_agent_app_t app;
     smart_home_network_status_t network_status;
     int network_ret;
@@ -50,6 +52,8 @@ int main(int argc, char *argv[])
                 network_ret);
     }
     smart_home_cpu_debug_log("main-network-ready");
+    ov_mem_region_log("main-stack", &stack_marker);
+    ov_mem_region_log("smart-home-app", &app);
 
     ret = smart_home_agent_app_init(&app);
     if (ret != AGENT_OK) {

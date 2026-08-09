@@ -21,6 +21,7 @@
 #include "cagent_addons/node_gateway.h"
 #include "cagent_addons/remote_tool.h"
 #include "cagent_addons/ws_transport.h"
+#include <cagent/runtime_openvela.h>
 
 #define SMART_HOME_NODE_SECRETS_VERSION 1
 #define SMART_HOME_NODE_SECRETS_MAX_SIZE 2048u
@@ -202,7 +203,10 @@ static bool is_stopping(smart_home_node_gateway_t *gateway)
 
 static void *mutation_worker(void *argument)
 {
+    char stack_marker;
     smart_home_node_gateway_t *gateway = argument;
+
+    ov_mem_region_log("node-gateway-worker-stack", &stack_marker);
 
     for (;;) {
         int rc;
@@ -318,6 +322,7 @@ int smart_home_node_gateway_start(smart_home_node_gateway_t **gateway_out,
     if (!gateway) {
         return AGENT_ERROR_NOMEM;
     }
+    ov_mem_region_log("node-gateway-context", gateway);
     gateway->agent = agent;
     gateway->agent_mutex = agent_mutex;
 

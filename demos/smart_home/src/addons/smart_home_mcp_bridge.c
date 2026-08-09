@@ -1165,7 +1165,10 @@ static bool is_stopping(smart_home_mcp_bridge_t *bridge)
 
 static void *mutation_worker(void *argument)
 {
+    char stack_marker;
     smart_home_mcp_bridge_t *bridge = argument;
+
+    ov_mem_region_log("mcp-worker-stack", &stack_marker);
 
     for (;;) {
         int rc;
@@ -1343,6 +1346,7 @@ int smart_home_mcp_bridge_start(smart_home_mcp_bridge_t **bridge_out,
         secure_clear(&settings, sizeof(settings));
         return AGENT_ERROR_NOMEM;
     }
+    ov_mem_region_log("mcp-bridge-context", bridge);
     bridge->agent = agent;
     bridge->agent_mutex = agent_mutex;
     bridge->catalog = caddons_remote_catalog_create();

@@ -6,6 +6,7 @@
 
 #include "../../config/smart_home_config.h"
 #include "../../smart_home_cpu_debug.h"
+#include <cagent/runtime_openvela.h>
 
 #include <arpa/inet.h>
 #include <nuttx/sched.h>
@@ -186,6 +187,7 @@ static void agent_done_apply(agent_done_t *done)
 
 static void *agent_worker_main(void *arg)
 {
+    char stack_marker;
     agent_job_t *job = (agent_job_t *)arg;
     agent_done_t *done;
     ui_pending_item_t *item;
@@ -195,6 +197,7 @@ static void *agent_worker_main(void *arg)
     }
 
     smart_home_cpu_debug_log("lvgl-agent-worker-start");
+    ov_mem_region_log("lvgl-agent-worker-stack", &stack_marker);
 
 #ifdef CONFIG_SMART_HOME_DEMO_DEBUG_LOG
     agent_worker_log_context("start", job->ui ? job->ui->app : NULL);

@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cagent/runtime.h>
+#include <cagent/runtime_openvela.h>
 
 #include <stddef.h>
 #include <sys/types.h>

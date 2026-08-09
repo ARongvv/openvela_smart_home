@@ -22,6 +22,10 @@
 #include "runtime_openvela.h"
 #include "../types_internal.h"
 
+#ifdef __NuttX__
+#include <nuttx/config.h>
+#endif
+
 #include <stdarg.h>
 #include <malloc.h>
 #include <stdio.h>
@@ -34,6 +38,36 @@
 #include <syslog.h>
 
 #include <sys/time.h>
+
+#if defined(CONFIG_ARCH_CHIP_ESP32S3)
+#include "hardware/esp32s3_soc.h"
+#endif
+
+void ov_mem_region_log(const char *label, const void *pointer)
+{
+    const char *region;
+
+    if (!pointer) {
+        region = "null";
+    }
+#if defined(CONFIG_ARCH_CHIP_ESP32S3)
+    else if (esp32s3_ptr_extram(pointer)) {
+        region = "PSRAM";
+    }
+#else
+    else {
+        region = "unknown";
+    }
+#endif
+#if defined(CONFIG_ARCH_CHIP_ESP32S3)
+    else {
+        region = "SRAM";
+    }
+#endif
+
+    printf("[cagent_mem] %s ptr=%p region=%s\n",
+           label ? label : "pointer", pointer, region);
+}
 
 #ifdef CAGENT_RUNTIME_OPENVELA_TLS
 
@@ -235,6 +269,7 @@ ov_tls_ctx_t *ov_tls_create(void)
     if (!ctx) {
         return NULL;
     }
+    ov_mem_region_log("tls-context", ctx);
     ctx->net.fd = -1;
     return ctx;
 }
@@ -350,6 +385,7 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
     uint32_t effective_timeout_ms;
     uint64_t deadline_ms;
 
+    ov_mem_region_log("tls-context", ctx);
     ov_mem_diag("tls-connect-before");
     mbedtls_ssl_init(&ctx->ssl);
     mbedtls_ssl_config_init(&ctx->cfg);
@@ -604,6 +640,7 @@ static int ov_tls_write_request(ov_tls_ctx_t *ctx,
     if (!hdr) {
         return AGENT_ERROR_NOMEM;
     }
+    ov_mem_region_log("tls-header-buffer", hdr);
 
     int pos = 0;
     int n;
@@ -683,6 +720,7 @@ static int ov_tls_read_response(ov_tls_ctx_t *ctx,
     if (!raw) {
         return AGENT_ERROR_NOMEM;
     }
+    ov_mem_region_log("tls-read-buffer", raw);
 
     size_t raw_len = 0;
     int eof = 0;

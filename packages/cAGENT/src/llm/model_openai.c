@@ -3,6 +3,12 @@
 
 #include "../core/agent_internal.h"
 #include "../runtime/runtime.h"
+#ifdef CAGENT_RUNTIME_OPENVELA
+#include "../runtime/runtime_openvela.h"
+#define openai_mem_region_log(label, pointer) ov_mem_region_log(label, pointer)
+#else
+#define openai_mem_region_log(label, pointer) ((void)0)
+#endif
 #include "../types_internal.h"
 
 #include <ctype.h>
@@ -624,6 +630,7 @@ static int openai_compat_complete(void *provider_data,
     if (!request_body) {
         return AGENT_ERROR_NOMEM;
     }
+    openai_mem_region_log("model-request-buffer", request_body);
     openai_mem_diag("model-request-after");
 
     ret = build_request_json(provider, request, request_body, request_size);
@@ -642,6 +649,7 @@ static int openai_compat_complete(void *provider_data,
     provider->last_response_runtime = *runtime;
     provider->has_last_response_runtime = true;
     provider->last_response[0] = '\0';
+    openai_mem_region_log("model-response-buffer", provider->last_response);
     openai_mem_diag("model-response-after");
 
     if (provider->api_key[0] != '\0') {
