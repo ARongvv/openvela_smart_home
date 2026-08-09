@@ -1,0 +1,134 @@
+home> 设备状态
+[cagent_mem] agent-run-stack ptr=0x3fcd2914 region=SRAM
+
+      +0ms |  RUN_START  | iter=0  | start
+       0ms | ITERATION   | iter=1  | err=0 | step
+       0ms | MODEL_REQ   | iter=1  | err=0 | request
+[cagent_mem] model-buffer-before psram_bulk total=65536 free=56944 largest=0
+[cagent_mem] model-request-before fordblks=16052176 mxordblk=16002472 uordblks=891624
+[cagent_mem] model-request-buffer ptr=0x3c170188 region=PSRAM
+[cagent_mem] model-request-after fordblks=16052176 mxordblk=16002472 uordblks=891624
+[cagent_mem] model-response-before fordblks=16052176 mxordblk=16002472 uordblks=891624
+[cagent_mem] model-response-buffer ptr=0x3c173190 region=PSRAM
+[cagent_mem] model-response-after fordblks=16052176 mxordblk=16002472 uordblks=891624
+[cagent_ov] http_post POST api.deepseek.com:443/v1/chat/completions body=5330 resp_cap=8192 timeout=30000
+[cagent_mem] tls-context ptr=0x3fcd1f00 region=SRAM
+[cagent_mem] tls-connect-before fordblks=16052176 mxordblk=16002472 uordblks=891624
+[cagent_ov] connecting api.deepseek.com:443 (timeout 30000 ms)
+[cagent_ov] phase=dns resolving host=api.deepseek.com port=443
+[cagent_ov] phase=dns resolved host=api.deepseek.com family=2 socktype=1
+[cagent_ov] phase=tcp peer=112.46.51.207 port=443
+[cagent_ov] phase=tcp creating socket ...
+[cagent_ov] phase=tcp connect_start fd=4 nonblocking=1
+[cagent_ov] phase=tcp connected host=api.deepseek.com port=443 fd=4
+[cagent_mem] tls-setup-after fordblks=16015896 mxordblk=16002472 uordblks=927904
+[cagent_mem] tls-handshake-before fordblks=16015872 mxordblk=16002472 uordblks=927928
+[cagent_ov] phase=tls handshake_wait fd=4 want=read
+[cagent_ov] phase=tls_handshake wait ready fd=4 events=0x1 revents=0x1
+[cagent_ov] phase=tls handshake_wait fd=4 want=read
+[cagent_ov] phase=tls_handshake wait ready fd=4 events=0x1 revents=0x1
+[cagent_ov] phase=tls handshake_ok version=TLSv1.2 cipher=TLS-ECDHE-RSA-WITH-AES-256-GCM-SHA384 fd=4
+[cagent_mem] tls-handshake-after fordblks=16006984 mxordblk=16002472 uordblks=936816
+[cagent_mem] tls-header-buffer ptr=0x3c22d258 region=PSRAM
+[cagent_mem] tls-read-buffer ptr=0x3c22d258 region=PSRAM
+[cagent_ov] HTTP status 200 header_bytes=483
+[cagent_ov] phase=tcp close_start fd=4
+[cagent_ov] phase=tcp close_done fd=4
+[cagent_ov] http_post done status=200 body_len=876
+[cagent_mem] model-request-finished fordblks=16052088 mxordblk=16002472 uordblks=891712
+[cagent_mem] model-buffer-after-request psram_bulk total=65536 free=56944 largest=0
+    2120ms | MODEL_RESP  | iter=1  | err=0 | ok
+    2120ms | TOOL_CALL   | iter=1  | tool=get_home_status  | id=call_00_pxedN9isR6ixbuhuc5nW2144
+    2120ms | TOOL_RES    | iter=1  | tool=get_home_status  | id=call_00_pxedN9isR6ixbuhuc5nW2144 | err=0
+    2120ms | ITERATION   | iter=2  | err=0 | step
+    2120ms | MODEL_REQ   | iter=2  | err=0 | request
+[cagent_mem] model-buffer-before psram_bulk total=65536 free=56944 largest=0
+[cagent_mem] model-request-before fordblks=16052088 mxordblk=16002472 uordblks=891712
+[cagent_mem] model-request-buffer ptr=0x3c170188 region=PSRAM
+[cagent_mem] model-request-after fordblks=16052088 mxordblk=16002472 uordblks=891712
+[cagent_mem] model-response-before fordblks=16052088 mxordblk=16002472 uordblks=891712
+[cagent_mem] model-response-buffer ptr=0x3c173190 region=PSRAM
+[cagent_mem] model-response-after fordblks=16052088 mxordblk=16002472 uordblks=891712
+[cagent_ov] http_post POST api.deepseek.com:443/v1/chat/completions body=6138 resp_cap=8192 timeout=30000
+[cagent_mem] tls-context ptr=0x3fcd1f00 region=SRAM
+[cagent_mem] tls-connect-before fordblks=16052088 mxordblk=16002472 uordblks=891712
+[cagent_ov] connecting api.deepseek.com:443 (timeout 30000 ms)
+[cagent_ov] phase=dns resolving host=api.deepseek.com port=443
+[cagent_ov] phase=dns resolved host=api.deepseek.com family=2 socktype=1
+[cagent_ov] phase=tcp peer=112.46.51.207 port=443
+[cagent_ov] phase=tcp creating socket ...
+[cagent_ov] phase=tcp connect_start fd=4 nonblocking=1
+[cagent_ov] phase=tcp connected host=api.deepseek.com port=443 fd=4
+[cagent_mem] tls-setup-after fordblks=16015240 mxordblk=16002472 uordblks=928560
+[cagent_mem] tls-handshake-before fordblks=16015216 mxordblk=16002472 uordblks=928584
+[cagent_ov] phase=tls handshake_wait fd=4 want=read
+[cagent_ov] phase=tls_handshake wait ready fd=4 events=0x1 revents=0x1
+[cagent_ov] phase=tls handshake_wait fd=4 want=read
+[cagent_ov] phase=tls_handshake wait ready fd=4 events=0x1 revents=0x1
+[cagent_ov] phase=tls handshake_wait fd=4 want=read
+[cagent_ov] phase=tls_handshake wait ready fd=4 events=0x1 revents=0x1
+[cagent_ov] phase=tls handshake_ok version=TLSv1.2 cipher=TLS-ECDHE-RSA-WITH-AES-256-GCM-SHA384 fd=4
+[cagent_mem] tls-handshake-after fordblks=16006536 mxordblk=16002472 uordblks=937264
+[cagent_mem] tls-header-buffer ptr=0x3c22d258 region=PSRAM
+[cagent_mem] tls-read-buffer ptr=0x3c22d258 region=PSRAM
+[cagent_ov] HTTP status 200 header_bytes=483
+[cagent_ov] phase=tcp close_start fd=4
+[cagent_ov] phase=tcp close_done fd=4
+[cagent_ov] http_post done status=200 body_len=807
+[cagent_mem] model-request-finished fordblks=16051640 mxordblk=16002472 uordblks=892160
+[cagent_mem] model-buffer-after-request psram_bulk total=65536 free=56944 largest=0
+    5320ms | MODEL_RESP  | iter=2  | err=0 | ok
+    5320ms |  RUN_DONE   | iter=0  | err=0 | done
+
+assistant: 当前设备状态：
+
+**客厅**
+- 客厅灯：开，亮度 60
+
+**卧室**
+- 卧室灯：关
+- 卧室空调：关（制冷模式，26°C，风速自动）
+
+**环境**：室温 26°C，湿度 45%，环境光 300 lux
+
+需要我调整什么吗？
+
+
+
+// 主机测试
+arongw@arongw22:~$ curl -i -H "Authorization: Bearer $APP_TOKEN" \
+  "http://$IP:8080/v1/home/snapshot"
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 471
+Connection: close
+
+{"revision":0,"devices":[{"id":"1","room":"living_room","name":"Living Light","type":"light","online":true,"state":{"on":false,"brightness":0}},{"id":"2","room":"bedroom","name":"Bedroom Light","type":"light","online":true,"state":{"on":false,"brightness":0}},{"id":"3","room":"bedroom","name":"Bedroom AC","type":"ac","online":true,"state":{"on":false,"temperature":26,"mode":"cool","fanSpeed":"auto"}}],"environment":{"temperature":26,"humidity":45,"ambientLight":300}}arongw@arongw22:~$ ^C
+arongw@arongw22:~$ curl -i -H "Authorization: Bearer $APP_TOKEN" \
+  "http://$IP:8080/v1/catalog/tools"
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 386
+Connection: close
+
+{"tools":[{"id":"get_home_status","label":"Home Status"},{"id":"get_weather","label":"Weather"},{"id":"list_timers","label":"Timers"},{"id":"set_light","label":"Light Control"},{"id":"set_ac","label":"AC Control"},{"id":"run_scene","label":"Scene Control"},{"id":"set_timer","label":"Create Timer"},{"id":"cancel_timer","label":"Cancel Timer"},{"id":"read_scurl -i -H "Authorization: Bearer $APP_TOKEN" \ curl -i -H "Authorization: Bearer $APP_TOKEN" \
+  "http://$IP:8080/v1/catalog/skills"
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 451
+Connection: close
+
+{"skills":[{"id":"smart_home_device_control","label":"Device control policy for lights and bedroom AC."},{"id":"smart_home_safety","label":"Safety and honesty rules for smart home control."},{"id":"smart_home_scenes","label":"Scene mapping for the virtual smart home."},{"id":"smart_home_timer","label":"Timer and reminder behavior for the smart home demo."},{"id":"smart_home_weather","label":"Weather query and weather-aware smart home behavior."}]}arongw@arongw22:~$ ^C
+arongw@arongw22:~$ ^C
+arongw@arongw22:~$ ^C
+arongw@arongw22:~$ curl -i -X POST "http://$IP:8080/v1/commands" \
+  -H "Authorization: Bearer $APP_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"deviceId":"1","action":"set_brightness","value":60}'
+HTTP/1.1 202 Accepted
+Content-Type: application/json
+Content-Length: 30
+Connection: close
+
+{"accepted":true,"revision":1}
+
