@@ -1,11 +1,15 @@
 #include "smart_home_agent_run_service.h"
 #include "smart_home_agent.h"
 #include "../smart_home_cpu_debug.h"
+#include "../smart_home_memory.h"
 #include <cagent/runtime_openvela.h>
+
+#include <nuttx/irq.h>
 
 #include <pthread.h>
 #include <semaphore.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -19,6 +23,8 @@
 struct smart_home_agent_run_service {
     smart_home_agent_app_t *app;
     pthread_t worker;
+    void *worker_stack_alloc;
+    void *worker_stack;
     pthread_mutex_t mutex;
     sem_t pending;
     int stopping;
@@ -94,29 +100,56 @@ int smart_home_agent_run_service_start(smart_home_agent_run_service_t **out,
 {
     smart_home_agent_run_service_t *service;
     pthread_attr_t attributes;
+    int mutex_ready = 0;
+    int pending_ready = 0;
+    int attributes_ready = 0;
+    int ret = AGENT_ERROR;
+
     if (!out || !app) return AGENT_ERROR_INVALID;
     service = calloc(1u, sizeof(*service));
     if (!service) return AGENT_ERROR_NOMEM;
     ov_mem_region_log("app-run-service", service);
     service->app = app; service->next_id = 1u; strcpy(service->status, "idle");
-    if (pthread_mutex_init(&service->mutex, NULL) != 0 ||
-        sem_init(&service->pending, 0, 0) != 0 ||
-        pthread_attr_init(&attributes) != 0) {
-        free(service); return AGENT_ERROR;
+    if (pthread_mutex_init(&service->mutex, NULL) != 0) {
+        goto fail;
     }
- #ifdef __NuttX__
-    if (pthread_attr_setstacksize(&attributes,
-                                  CONFIG_SMART_HOME_APP_BRIDGE_RUN_STACKSIZE) != 0) {
-        pthread_attr_destroy(&attributes);
-        free(service); return AGENT_ERROR_INVALID;
+    mutex_ready = 1;
+    if (sem_init(&service->pending, 0, 0) != 0) {
+        goto fail;
     }
- #endif
+    pending_ready = 1;
+    service->worker_stack_alloc = smart_home_bulk_alloc(
+        CONFIG_SMART_HOME_APP_BRIDGE_RUN_STACKSIZE + STACK_ALIGNMENT - 1u);
+    if (!service->worker_stack_alloc) {
+        ret = AGENT_ERROR_NOMEM;
+        goto fail;
+    }
+    service->worker_stack = (void *)STACK_ALIGN_UP(
+        (uintptr_t)service->worker_stack_alloc);
+    ov_mem_region_log("app-run-worker-stack-base", service->worker_stack);
+    smart_home_bulk_diag("app-run-worker-stack-reserved");
+    if (pthread_attr_init(&attributes) != 0) {
+        goto fail;
+    }
+    attributes_ready = 1;
+    if (pthread_attr_setstack(&attributes, service->worker_stack,
+                              CONFIG_SMART_HOME_APP_BRIDGE_RUN_STACKSIZE) != 0) {
+        ret = AGENT_ERROR_INVALID;
+        goto fail;
+    }
     if (pthread_create(&service->worker, &attributes, run_worker, service) != 0) {
-        pthread_attr_destroy(&attributes);
-        free(service); return AGENT_ERROR;
+        goto fail;
     }
     pthread_attr_destroy(&attributes);
     *out = service; return AGENT_OK;
+
+fail:
+    if (attributes_ready) pthread_attr_destroy(&attributes);
+    smart_home_bulk_free(service->worker_stack_alloc);
+    if (pending_ready) sem_destroy(&service->pending);
+    if (mutex_ready) pthread_mutex_destroy(&service->mutex);
+    free(service);
+    return ret;
 }
 
 void smart_home_agent_run_service_stop(smart_home_agent_run_service_t **ptr)
@@ -125,6 +158,7 @@ void smart_home_agent_run_service_stop(smart_home_agent_run_service_t **ptr)
     if (!ptr || !(service = *ptr)) return;
     pthread_mutex_lock(&service->mutex); service->stopping = 1; pthread_mutex_unlock(&service->mutex);
     sem_post(&service->pending); pthread_join(service->worker, NULL);
+    smart_home_bulk_free(service->worker_stack_alloc);
     sem_destroy(&service->pending); pthread_mutex_destroy(&service->mutex); free(service); *ptr = NULL;
 }
 

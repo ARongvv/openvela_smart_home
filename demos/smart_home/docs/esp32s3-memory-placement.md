@@ -119,12 +119,13 @@ cache-disabled 路径需要的栈或数据必须保留内部 SRAM，不能仅以
 - 仅依据 `mallinfo()` 的约 16 MiB 空闲总量判断 SRAM 也充足。
 
 本实现为 ESP32-S3 新增 `CONFIG_ESP32S3_SPIRAM_BULK_POOL_SIZE`。板级堆初始化先从
-可分配 PSRAM 中保留该容量（BOX-3 Smart Home 配置为 64 KiB），再把剩余 PSRAM 加入
+可分配 PSRAM 中保留该容量（BOX-3 Smart Home 配置为 192 KiB），再把剩余 PSRAM 加入
 common heap。保留区域由独立 heap 管理，`ov_mem_bulk_alloc()` 只从其中分配，绝不回退到
 内部 SRAM。其当前用途为：
 
 - OpenAI-compatible LLM 的请求体和响应体。
 - 手机 Bridge 的 HTTP 请求、网关响应、snapshot 和 WebSocket frame。
+- 手机 App Chat 的 64 KiB AI worker 自定义栈。
 
 当该池不足时，HTTP/WebSocket 建连或请求会返回既有的 `503 resource_unavailable`；设备事件
 通知则丢弃本次推送。这样把低优先级的瞬时大块内存压力限制在 PSRAM 池内，而不挤占 TLS、
@@ -148,12 +149,15 @@ common heap。保留区域由独立 heap 管理，`ov_mem_bulk_alloc()` 只从�
 | Node/MCP worker 栈 | 内部 SRAM | 当前由 `.dram1` 静态栈提供，避免 common heap 的不确定放置。 |
 | LLM JSON 请求/响应、WebSocket frame、history/snapshot | PSRAM 优先 | 容量大、非 ISR、可容忍缓存访问延迟。 |
 | LVGL framebuffer | PSRAM | 当前 LCD 驱动已在 DMA 前执行 cache writeback。 |
-| LVGL/App chat 大栈 | 后续评估 | 必须确认没有 ISR/DMA/cache-disabled 访问路径。 |
+| App Chat 64 KiB AI worker 栈 | PSRAM | 非 ISR、非 DMA 路径；通过自定义栈显式绑定，仍需压力验证。 |
+| LVGL agent 大栈 | 后续评估 | 必须确认没有 ISR/DMA/cache-disabled 访问路径。 |
 
 当前实现将 LLM 约 12 KiB 请求和 8 KiB 响应缓冲迁入可控 PSRAM 池；4 KiB App Bridge
 worker 栈、启用时的 8 KiB Node worker 栈与 16 KiB MCP worker 栈通过
 `pthread_attr_setstack()` 绑定到 `.dram1` 内部 SRAM。
-LVGL/App chat 大栈和 framebuffer 仍保持原状，待压力测试后再决定是否调整。
+App Chat 的 64 KiB AI worker 栈从专用 PSRAM pool 分配并通过
+`pthread_attr_setstack()` 绑定；线程退出且 `pthread_join()` 返回后才释放。LVGL agent
+大栈和 framebuffer 仍保持原状，待压力测试后再决定是否调整。
 
 ## 9. 验证步骤
 
