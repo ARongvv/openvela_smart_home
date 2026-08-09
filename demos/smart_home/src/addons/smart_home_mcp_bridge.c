@@ -6,6 +6,7 @@
 #endif
 
 #include "smart_home_mcp_bridge.h"
+#include "../smart_home_memory.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -143,6 +144,10 @@ struct smart_home_mcp_bridge {
     char session_id[CAGENT_ADDONS_MCP_SESSION_ID_SIZE + 1u];
     char content_type[96];
 };
+
+static uint8_t
+g_mcp_worker_stack[CONFIG_SMART_HOME_MCP_BRIDGE_DISCOVERY_STACKSIZE]
+    SMART_HOME_SRAM_DATA;
 
 static uint64_t monotonic_ms(void)
 {
@@ -1272,8 +1277,8 @@ static int start_worker(smart_home_mcp_bridge_t *bridge)
         return CADDONS_ERR_INTERNAL;
     }
 #ifdef __NuttX__
-    rc = pthread_attr_setstacksize(
-        &attributes, CONFIG_SMART_HOME_MCP_BRIDGE_DISCOVERY_STACKSIZE);
+    rc = pthread_attr_setstack(&attributes, g_mcp_worker_stack,
+                               sizeof(g_mcp_worker_stack));
     if (rc != 0) {
         pthread_attr_destroy(&attributes);
         return CADDONS_ERR_INVALID;

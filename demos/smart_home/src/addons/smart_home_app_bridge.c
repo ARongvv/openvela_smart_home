@@ -4,6 +4,7 @@
 #include "smart_home_gateway_api.h"
 #include "../agent/smart_home_agent_run_service.h"
 #include "../smart_home_cpu_debug.h"
+#include "../smart_home_memory.h"
 #include <cagent/runtime_openvela.h>
 
 #include <cagent_addons/ws_frame.h>
@@ -19,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -27,6 +29,11 @@
 #define BRIDGE_REQUEST_MAX (BRIDGE_HEADER_MAX + BRIDGE_BODY_MAX + 1u)
 #define BRIDGE_TOKEN_MAX 128u
 
+#ifdef CONFIG_SMART_HOME_APP_BRIDGE_WORKER
+static uint8_t g_bridge_worker_stack[CONFIG_SMART_HOME_APP_BRIDGE_STACKSIZE]
+    SMART_HOME_SRAM_DATA;
+#endif
+
 static void bridge_mem_diag(const char *point)
 {
     struct mallinfo info = mallinfo();
@@ -34,6 +41,7 @@ static void bridge_mem_diag(const char *point)
     fprintf(stderr,
             "[smart_home_mem] %s fordblks=%u mxordblk=%u uordblks=%u\n",
             point, info.fordblks, info.mxordblk, info.uordblks);
+    smart_home_bulk_diag(point);
 }
 
 struct smart_home_app_bridge {
@@ -116,11 +124,11 @@ static void bridge_event(const smart_home_device_event_t *event, void *user_data
         return;
     }
 
-    payload = malloc(payload_size);
-    frame = malloc(payload_size + 16u);
+    payload = smart_home_bulk_alloc(payload_size);
+    frame = smart_home_bulk_alloc(payload_size + 16u);
     if (!payload || !frame) {
-        free(payload);
-        free(frame);
+        smart_home_bulk_free(payload);
+        smart_home_bulk_free(frame);
         return;
     }
     ov_mem_region_log("bridge-event-payload", payload);
@@ -133,8 +141,8 @@ static void bridge_event(const smart_home_device_event_t *event, void *user_data
                       (unsigned long long)event->occurred_at_ms,
                       event->data_json);
     if (length < 0 || (size_t)length >= payload_size) {
-        free(frame);
-        free(payload);
+        smart_home_bulk_free(frame);
+        smart_home_bulk_free(payload);
         return;
     }
 
@@ -148,8 +156,8 @@ static void bridge_event(const smart_home_device_event_t *event, void *user_data
         bridge->websocket_fd = -1;
     }
     pthread_mutex_unlock(&bridge->mutex);
-    free(frame);
-    free(payload);
+    smart_home_bulk_free(frame);
+    smart_home_bulk_free(payload);
 }
 
 static void bridge_run_event(const char *type, const char *run_id,
@@ -166,11 +174,11 @@ static void bridge_run_event(const char *type, const char *run_id,
         return;
     }
 
-    payload = malloc(payload_size);
-    frame = malloc(payload_size + 16u);
+    payload = smart_home_bulk_alloc(payload_size);
+    frame = smart_home_bulk_alloc(payload_size + 16u);
     if (!payload || !frame) {
-        free(payload);
-        free(frame);
+        smart_home_bulk_free(payload);
+        smart_home_bulk_free(frame);
         return;
     }
     ov_mem_region_log("bridge-run-payload", payload);
@@ -180,8 +188,8 @@ static void bridge_run_event(const char *type, const char *run_id,
                       "{\"type\":\"%s\",\"runId\":\"%s\",\"data\":%s}",
                       type, run_id, data_json);
     if (length < 0 || (size_t)length >= payload_size) {
-        free(frame);
-        free(payload);
+        smart_home_bulk_free(frame);
+        smart_home_bulk_free(payload);
         return;
     }
 
@@ -195,8 +203,8 @@ static void bridge_run_event(const char *type, const char *run_id,
         bridge->websocket_fd = -1;
     }
     pthread_mutex_unlock(&bridge->mutex);
-    free(frame);
-    free(payload);
+    smart_home_bulk_free(frame);
+    smart_home_bulk_free(payload);
 }
 
 #ifdef CONFIG_SMART_HOME_APP_BRIDGE_WORKER_ACCEPT
@@ -258,13 +266,13 @@ static int handle_websocket(smart_home_app_bridge_t *bridge, int fd,
         return 0;
     }
 
-    free(*request);
+    smart_home_bulk_free(*request);
     *request = NULL;
-    snapshot = malloc(SMART_HOME_GATEWAY_RESPONSE_SIZE);
-    frame = malloc(SMART_HOME_GATEWAY_RESPONSE_SIZE + 16u);
+    snapshot = smart_home_bulk_alloc(SMART_HOME_GATEWAY_RESPONSE_SIZE);
+    frame = smart_home_bulk_alloc(SMART_HOME_GATEWAY_RESPONSE_SIZE + 16u);
     if (!snapshot || !frame) {
-        free(frame);
-        free(snapshot);
+        smart_home_bulk_free(frame);
+        smart_home_bulk_free(snapshot);
         send_http(fd, 503, "{\"error\":{\"code\":\"resource_unavailable\"}}");
         return 0;
     }
@@ -279,8 +287,8 @@ static int handle_websocket(smart_home_app_bridge_t *bridge, int fd,
                                SMART_HOME_GATEWAY_RESPONSE_SIZE + 16u,
                                &frame_len) != CADDONS_OK ||
         send_all(fd, upgrade, upgrade_len) != AGENT_OK) {
-        free(frame);
-        free(snapshot);
+        smart_home_bulk_free(frame);
+        smart_home_bulk_free(snapshot);
         return 0;
     }
 
@@ -292,13 +300,13 @@ static int handle_websocket(smart_home_app_bridge_t *bridge, int fd,
     if (send_all(fd, frame, frame_len) != AGENT_OK) {
         bridge->websocket_fd = -1;
         pthread_mutex_unlock(&bridge->mutex);
-        free(frame);
-        free(snapshot);
+        smart_home_bulk_free(frame);
+        smart_home_bulk_free(snapshot);
         return 0;
     }
     pthread_mutex_unlock(&bridge->mutex);
-    free(frame);
-    free(snapshot);
+    smart_home_bulk_free(frame);
+    smart_home_bulk_free(snapshot);
     return 1;
 }
 
@@ -314,7 +322,7 @@ static void handle_client(smart_home_app_bridge_t *bridge, int fd)
     int agent_locked = 0;
     int keep_open = 0;
 
-    request = malloc(BRIDGE_REQUEST_MAX);
+    request = smart_home_bulk_alloc(BRIDGE_REQUEST_MAX);
     if (!request) {
         send_http(fd, 503, "{\"error\":{\"code\":\"resource_unavailable\"}}");
         goto out;
@@ -350,7 +358,7 @@ static void handle_client(smart_home_app_bridge_t *bridge, int fd)
     api_request.path = path;
     api_request.body = body ? body + 4 : "";
     api_request.request_id = NULL;
-    api_response = malloc(sizeof(*api_response));
+    api_response = smart_home_bulk_alloc(sizeof(*api_response));
     if (!api_response) {
         send_http(fd, 503, "{\"error\":{\"code\":\"resource_unavailable\"}}");
         goto out;
@@ -364,8 +372,8 @@ static void handle_client(smart_home_app_bridge_t *bridge, int fd)
     send_http(fd, api_response->status_code, api_response->body);
 
 out:
-    free(api_response);
-    free(request);
+    smart_home_bulk_free(api_response);
+    smart_home_bulk_free(request);
     if (agent_locked) {
         pthread_mutex_unlock(&bridge->app->agent_mutex);
     }
@@ -443,7 +451,12 @@ int smart_home_app_bridge_start(smart_home_app_bridge_t **bridge_out,
         bridge_mem_diag("bridge-worker-before-create");
         pthread_attr_init(&attr);
 #ifdef __NuttX__
-        pthread_attr_setstacksize(&attr, CONFIG_SMART_HOME_APP_BRIDGE_STACKSIZE);
+        if (pthread_attr_setstack(&attr, g_bridge_worker_stack,
+                                  sizeof(g_bridge_worker_stack)) != 0) {
+            pthread_attr_destroy(&attr);
+            ret = AGENT_ERROR;
+            goto fail;
+        }
 #endif
         if (pthread_create(&bridge->worker, &attr, bridge_worker, bridge) != 0) {
             pthread_attr_destroy(&attr);
@@ -453,6 +466,7 @@ int smart_home_app_bridge_start(smart_home_app_bridge_t **bridge_out,
         pthread_attr_destroy(&attr);
         bridge->worker_started = 1;
         bridge_mem_diag("bridge-worker-after-create");
+        smart_home_bulk_diag("bridge-worker-ready");
     }
 #endif
     *bridge_out = bridge;

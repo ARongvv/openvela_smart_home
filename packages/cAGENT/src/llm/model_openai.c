@@ -6,6 +6,18 @@
 #ifdef CAGENT_RUNTIME_OPENVELA
 #include "../runtime/runtime_openvela.h"
 #define openai_mem_region_log(label, pointer) ov_mem_region_log(label, pointer)
+
+static void *openai_bulk_malloc(size_t size, void *user_data)
+{
+    (void)user_data;
+    return ov_mem_bulk_alloc(size);
+}
+
+static void openai_bulk_free(void *pointer, void *user_data)
+{
+    (void)user_data;
+    ov_mem_bulk_free(pointer);
+}
 #else
 #define openai_mem_region_log(label, pointer) ((void)0)
 #endif
@@ -603,6 +615,7 @@ static int openai_compat_complete(void *provider_data,
     char headers[CAGENT_MODEL_OPENAI_KEY_MAX + 96u];
     agent_http_request_t http_request;
     agent_http_response_t http_response;
+    agent_runtime_t buffer_runtime;
     uint32_t request_size;
     uint32_t response_size;
     uint32_t timeout_ms;
@@ -625,8 +638,16 @@ static int openai_compat_complete(void *provider_data,
     response_size = effective_buffer_size(provider->response_buffer_size,
                                           CAGENT_HTTP_RESPONSE_BUFFER_SIZE);
 
+    buffer_runtime = *runtime;
+#ifdef CAGENT_RUNTIME_OPENVELA
+    buffer_runtime.malloc_fn = openai_bulk_malloc;
+    buffer_runtime.free_fn = openai_bulk_free;
+    buffer_runtime.user_data = NULL;
+    ov_mem_bulk_diag("model-buffer-before");
+#endif
+
     openai_mem_diag("model-request-before");
-    request_body = (char *)agent_runtime_malloc(runtime, request_size);
+    request_body = (char *)agent_runtime_malloc(&buffer_runtime, request_size);
     if (!request_body) {
         return AGENT_ERROR_NOMEM;
     }
@@ -635,18 +656,19 @@ static int openai_compat_complete(void *provider_data,
 
     ret = build_request_json(provider, request, request_body, request_size);
     if (ret != AGENT_OK) {
-        agent_runtime_free(runtime, request_body);
+        agent_runtime_free(&buffer_runtime, request_body);
         return ret;
     }
 
     free_last_response(provider);
     openai_mem_diag("model-response-before");
-    provider->last_response = (char *)agent_runtime_malloc(runtime, response_size);
+    provider->last_response =
+        (char *)agent_runtime_malloc(&buffer_runtime, response_size);
     if (!provider->last_response) {
-        agent_runtime_free(runtime, request_body);
+        agent_runtime_free(&buffer_runtime, request_body);
         return AGENT_ERROR_NOMEM;
     }
-    provider->last_response_runtime = *runtime;
+    provider->last_response_runtime = buffer_runtime;
     provider->has_last_response_runtime = true;
     provider->last_response[0] = '\0';
     openai_mem_region_log("model-response-buffer", provider->last_response);
@@ -681,8 +703,11 @@ static int openai_compat_complete(void *provider_data,
     http_response.body_size = response_size;
 
     ret = agent_runtime_http_post(runtime, &http_request, &http_response);
-    agent_runtime_free(runtime, request_body);
+    agent_runtime_free(&buffer_runtime, request_body);
     openai_mem_diag("model-request-finished");
+#ifdef CAGENT_RUNTIME_OPENVELA
+    ov_mem_bulk_diag("model-buffer-after-request");
+#endif
 
     if (provider->cancel_requested) {
         response->status = AGENT_ERROR_CANCELLED;

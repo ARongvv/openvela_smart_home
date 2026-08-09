@@ -40,33 +40,60 @@
 #include <sys/time.h>
 
 #if defined(CONFIG_ARCH_CHIP_ESP32S3)
-#include "hardware/esp32s3_soc.h"
+#include <arch/esp32s3/chip.h>
 #endif
 
 void ov_mem_region_log(const char *label, const void *pointer)
 {
-    const char *region;
+    const char *region = pointer ? "unclassified" : "null";
 
-    if (!pointer) {
-        region = "null";
-    }
-#if defined(CONFIG_ARCH_CHIP_ESP32S3)
-    else if (esp32s3_ptr_extram(pointer)) {
-        region = "PSRAM";
-    }
-#else
-    else {
-        region = "unknown";
-    }
-#endif
-#if defined(CONFIG_ARCH_CHIP_ESP32S3)
-    else {
-        region = "SRAM";
-    }
-#endif
+    /*
+     * Keep cAGENT on the public ESP32-S3 API surface.  The private
+     * hardware/esp32s3_soc.h header depends on ESP HAL include paths that
+     * are intentionally unavailable to application libraries.
+     */
 
     printf("[cagent_mem] %s ptr=%p region=%s\n",
            label ? label : "pointer", pointer, region);
+}
+
+void *ov_mem_bulk_alloc(size_t size)
+{
+#if defined(CONFIG_ARCH_CHIP_ESP32S3) && \
+    defined(CONFIG_ESP32S3_SPIRAM_BULK_POOL_SIZE) && \
+    CONFIG_ESP32S3_SPIRAM_BULK_POOL_SIZE > 0
+    return esp32s3_psram_bulk_alloc(size);
+#else
+    return malloc(size);
+#endif
+}
+
+void ov_mem_bulk_free(void *pointer)
+{
+#if defined(CONFIG_ARCH_CHIP_ESP32S3) && \
+    defined(CONFIG_ESP32S3_SPIRAM_BULK_POOL_SIZE) && \
+    CONFIG_ESP32S3_SPIRAM_BULK_POOL_SIZE > 0
+    esp32s3_psram_bulk_free(pointer);
+#else
+    free(pointer);
+#endif
+}
+
+void ov_mem_bulk_diag(const char *point)
+{
+#if defined(CONFIG_ARCH_CHIP_ESP32S3) && \
+    defined(CONFIG_ESP32S3_SPIRAM_BULK_POOL_SIZE) && \
+    CONFIG_ESP32S3_SPIRAM_BULK_POOL_SIZE > 0
+    struct esp32s3_psram_bulk_info_s info;
+
+    if (esp32s3_psram_bulk_info(&info) == 0) {
+        printf("[cagent_mem] %s psram_bulk total=%zu free=%zu largest=%zu\n",
+               point ? point : "bulk", info.total_bytes, info.free_bytes,
+               info.largest_free_bytes);
+    }
+#else
+    (void)point;
+#endif
 }
 
 #ifdef CAGENT_RUNTIME_OPENVELA_TLS

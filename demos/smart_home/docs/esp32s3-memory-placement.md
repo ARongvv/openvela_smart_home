@@ -111,14 +111,26 @@ cache-disabled 路径需要的栈或数据必须保留内部 SRAM，不能仅以
 
 ## 7. 可靠使用 PSRAM 的边界
 
-当前 `SPIRAM_COMMON_HEAP` 没有为应用提供“从 PSRAM 精确 malloc”的通用接口。以下做法
+`SPIRAM_COMMON_HEAP` 本身没有为应用提供“从 PSRAM 精确 malloc”的通用接口。以下做法
 不应采用：
 
 - 循环 `malloc()`，直到得到 PSRAM 地址后保留该块；这会制造碎片并让行为不可预测。
 - 将所有 worker 栈迁移至 PSRAM；其中可能包含网络、DMA 或 cache 敏感调用链。
 - 仅依据 `mallinfo()` 的约 16 MiB 空闲总量判断 SRAM 也充足。
 
-如需确定把大栈或大缓冲移到 PSRAM，应采用以下之一：
+本实现为 ESP32-S3 新增 `CONFIG_ESP32S3_SPIRAM_BULK_POOL_SIZE`。板级堆初始化先从
+可分配 PSRAM 中保留该容量（BOX-3 Smart Home 配置为 64 KiB），再把剩余 PSRAM 加入
+common heap。保留区域由独立 heap 管理，`ov_mem_bulk_alloc()` 只从其中分配，绝不回退到
+内部 SRAM。其当前用途为：
+
+- OpenAI-compatible LLM 的请求体和响应体。
+- 手机 Bridge 的 HTTP 请求、网关响应、snapshot 和 WebSocket frame。
+
+当该池不足时，HTTP/WebSocket 建连或请求会返回既有的 `503 resource_unavailable`；设备事件
+通知则丢弃本次推送。这样把低优先级的瞬时大块内存压力限制在 PSRAM 池内，而不挤占 TLS、
+网络和短 worker 栈需要的内部 SRAM。
+
+如需确定把其他大栈或大缓冲移到 PSRAM，应采用以下之一：
 
 1. 在平台层保留一段 PSRAM，并创建只服务于 Smart Home 的专用 heap/pool。
 2. 确认 NuttX 链接脚本已支持外部 BSS 段后，用经过验证的链接器 section 放置静态
@@ -133,23 +145,27 @@ cache-disabled 路径需要的栈或数据必须保留内部 SRAM，不能仅以
 | --- | --- | --- |
 | 中断相关数据、DMA 描述符和严格 DMA buffer | 内部 SRAM | 要求低延迟、DMA/缓存语义明确。 |
 | Wi-Fi、网络和短 Bridge worker 栈 | 内部 SRAM | 保留确定性，避免 cache 相关风险。 |
-| MCP worker 栈 | 先保留 SRAM | 仅在有高水位数据后评估迁移。 |
+| Node/MCP worker 栈 | 内部 SRAM | 当前由 `.dram1` 静态栈提供，避免 common heap 的不确定放置。 |
 | LLM JSON 请求/响应、WebSocket frame、history/snapshot | PSRAM 优先 | 容量大、非 ISR、可容忍缓存访问延迟。 |
 | LVGL framebuffer | PSRAM | 当前 LCD 驱动已在 DMA 前执行 cache writeback。 |
 | LVGL/App chat 大栈 | 后续评估 | 必须确认没有 ISR/DMA/cache-disabled 访问路径。 |
 
-当前优先级是将 LLM 约 12 KiB 请求和 8 KiB 响应缓冲迁入可控 PSRAM 池，而不是先移动
-4 KiB App Bridge worker 栈。
+当前实现将 LLM 约 12 KiB 请求和 8 KiB 响应缓冲迁入可控 PSRAM 池；4 KiB App Bridge
+worker 栈、启用时的 8 KiB Node worker 栈与 16 KiB MCP worker 栈通过
+`pthread_attr_setstack()` 绑定到 `.dram1` 内部 SRAM。
+LVGL/App chat 大栈和 framebuffer 仍保持原状，待压力测试后再决定是否调整。
 
 ## 9. 验证步骤
 
 1. 烧录包含真实 `esp32s3_ptr_extram()` 分类的固件，确认所有日志显示 `SRAM` 或
    `PSRAM`，不再是 `unknown`。
 2. 在 Console 模式执行 `hi`，记录 Agent、模型缓冲和 TLS context 的区域。
-3. 用 `curl` 或手机 App 触发 REST/WebSocket，记录 Bridge 短时缓冲区域。
+3. 用 `curl` 或手机 App 触发 REST/WebSocket，确认 Bridge 短时缓冲为 `PSRAM`，并记录
+   `psram_bulk total/free/largest` 日志。
 4. 在 LVGL 模式发起聊天，记录 LVGL agent worker 栈及模型缓冲区域。
 5. 开启栈 coloration/usage，采集主任务、Bridge、MCP 和聊天 worker 的栈高水位。
-6. 对同一负载重复请求，比较内部 SRAM 对象数量、TLS 成功率和堆碎片变化。
+6. 对同一负载重复请求，比较内部 SRAM 对象数量、TLS 成功率、专用 PSRAM 池剩余量和堆碎片
+   变化；再通过并发连接或较大请求验证池耗尽时返回 `503`。
 
 只有同时满足“地址区域正确、栈高水位安全、重复压力稳定”后，才将手动放置策略固化到
 默认 `smart_home` 配置。
