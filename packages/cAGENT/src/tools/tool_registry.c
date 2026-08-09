@@ -175,3 +175,37 @@ int agent_tool_is_enabled(const agent_t *agent, const char *name, int *enabled)
     *enabled = agent_tool_entry_is_enabled(entry) ? 1 : 0;
     return AGENT_OK;
 }
+
+int agent_tool_enumerate(const agent_t *agent,
+                         agent_tool_enumerate_fn callback,
+                         void *user_data)
+{
+    uint32_t i;
+
+    if (!agent || !callback) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    for (i = 0u; i < agent->tool_count; i++) {
+        const agent_tool_entry_t *entry = &agent->tools[i];
+        agent_tool_info_t info;
+        int ret;
+
+        memset(&info, 0, sizeof(info));
+        info.name = entry->def.name;
+        info.description = entry->def.description;
+        info.group_id = entry->def.group_id;
+        info.category_id = entry->def.category_id;
+        info.flags = entry->def.flags;
+        info.timeout_ms = entry->def.timeout_ms;
+        info.enabled = agent_tool_entry_is_enabled(entry) ? 1 : 0;
+        info.llm_visible = agent_tool_entry_is_llm_visible(entry) ? 1 : 0;
+
+        ret = callback(&info, user_data);
+        if (ret != AGENT_OK) {
+            return ret;
+        }
+    }
+
+    return AGENT_OK;
+}

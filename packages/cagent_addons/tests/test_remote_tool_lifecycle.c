@@ -101,6 +101,21 @@ static void run_once(agent_t *agent)
     assert(strcmp(output, "done") == 0);
 }
 
+typedef struct {
+    size_t count;
+    agent_tool_info_t tool;
+} tool_list_t;
+
+static int capture_tool(const agent_tool_info_t *tool, void *user_data)
+{
+    tool_list_t *list = user_data;
+
+    assert(tool != NULL && list != NULL);
+    list->tool = *tool;
+    list->count++;
+    return AGENT_OK;
+}
+
 static void test_register_execute_disable_remove(void)
 {
     backend_t backend = {0};
@@ -116,6 +131,17 @@ static void test_register_execute_disable_remove(void)
     assert(apply_next(catalog, agent, CADDONS_MUTATION_REGISTER, 1) == CADDONS_OK);
     assert(caddons_remote_catalog_list(catalog, &view, 1) == 1);
     assert(view.state == CADDONS_REMOTE_REGISTERED && view.online);
+    {
+        tool_list_t list = {0};
+
+        assert(agent_tool_enumerate(agent, capture_tool, &list) == AGENT_OK);
+        assert(list.count == 1);
+        assert(strcmp(list.tool.name, "node_temp-01_get_temperature") == 0);
+        assert(strcmp(list.tool.description, "Read bedroom temperature.") == 0);
+        assert(list.tool.group_id == CADDONS_TOOL_NODE);
+        assert(list.tool.enabled && list.tool.llm_visible);
+        assert((list.tool.flags & AGENT_TOOL_FLAG_READ_ONLY) != 0u);
+    }
     run_once(agent);
     assert(backend.calls == 1);
     assert(backend.last_generation == 1);
@@ -125,11 +151,23 @@ static void test_register_execute_disable_remove(void)
                                               false) == CADDONS_OK);
     assert(agent_tool_is_enabled(agent, "node_temp-01_get_temperature", &enabled) == AGENT_OK);
     assert(enabled == 0);
+    {
+        tool_list_t list = {0};
+
+        assert(agent_tool_enumerate(agent, capture_tool, &list) == AGENT_OK);
+        assert(list.count == 1 && !list.tool.enabled);
+    }
     assert(caddons_remote_catalog_remove_source(catalog, CADDONS_TOOL_NODE,
                                                 "node:temp-01:", 1) == CADDONS_OK);
     assert(apply_next(catalog, agent, CADDONS_MUTATION_UNREGISTER, 1) == CADDONS_OK);
     assert(agent_tool_is_enabled(agent, "node_temp-01_get_temperature", &enabled)
            == AGENT_ERROR_NOTFOUND);
+    {
+        tool_list_t list = {0};
+
+        assert(agent_tool_enumerate(agent, capture_tool, &list) == AGENT_OK);
+        assert(list.count == 0);
+    }
     assert(caddons_remote_catalog_list(catalog, NULL, 0) == 0);
     agent_destroy(agent);
     caddons_remote_catalog_destroy(catalog);

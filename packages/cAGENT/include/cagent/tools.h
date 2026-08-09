@@ -78,6 +78,25 @@ typedef struct {
     uint32_t timeout_ms;           /* 单工具超时，0 = 使用全局默认 */
 } agent_tool_t;
 
+/** 工具注册表的只读视图。字符串仅在 enumerate 回调期间有效。 */
+typedef struct {
+    const char *name;
+    const char *description;
+    uint16_t group_id;
+    uint16_t category_id;
+    uint32_t flags;
+    uint32_t timeout_ms;
+    int enabled;
+    int llm_visible;
+} agent_tool_info_t;
+
+/**
+ * 只读遍历已注册工具。回调不得修改 agent 或保留 info 内的字符串指针。
+ * 调用方负责与注册/注销操作串行化。
+ */
+typedef int (*agent_tool_enumerate_fn)(const agent_tool_info_t *info,
+                                       void *user_data);
+
 /** 注册工具到 agent。name 重复时返回 AGENT_ERROR_INVALID */
 int agent_register_tool(agent_t *agent, const agent_tool_t *tool);
 
@@ -109,6 +128,10 @@ int agent_unregister_tool(agent_t *agent, const char *name);
 int agent_tool_set_enabled(agent_t *agent, const char *name, int enabled);
 /** 查询工具是否启用。enabled 输出 1=启用，0=禁用 */
 int agent_tool_is_enabled(const agent_t *agent, const char *name, int *enabled);
+/** 遍历工具注册表的只读视图。 */
+int agent_tool_enumerate(const agent_t *agent,
+                         agent_tool_enumerate_fn callback,
+                         void *user_data);
 
 #ifdef __cplusplus
 }
