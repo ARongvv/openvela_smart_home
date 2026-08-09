@@ -229,6 +229,12 @@ Node 断线或同 ID 重连时，gateway 按 `connection_gen` 标记旧工具离
 - LVGL Settings 的 Tool Directory 会在进入 Settings 时刷新当前 local、`node_*` 与
   `mcp_*` 工具。本地工具可通过开关启用或禁用；Node 与 MCP 工具仅展示其当前状态，
   生命周期仍由各自的连接管理；
+- Console 的 `node status` 会列出已完成注册的 `node_*` 工具及启用状态；工具名中
+  包含 Node ID，因此它可作为 Node 联调的只读快照；
+- Node gateway 的目录同步、发送、WebSocket accept 和每个 Node reader 使用由
+  smart_home 提供的 PSRAM 栈。按四个 Node 连接计算，七个 8 KiB 栈约占 56 KiB；
+  Box3 的 bulk pool 因此配置为 256 KiB，栈申请失败时对应服务或连接会直接失败，
+  不会改用 SRAM；
 - LVGL 无 Node 在线状态展示；
 - 联调验证请使用带参 console 模式（`smart_home "…"`）和 syslog。
 

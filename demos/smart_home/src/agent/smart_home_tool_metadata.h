@@ -4,6 +4,8 @@
 
 /* cAGENT group_id：smart_home 应用定义的生命周期/来源分组。 */
 #define SMART_HOME_TOOL_GROUP_LOCAL 0u
+#define SMART_HOME_TOOL_GROUP_NODE  10u
+#define SMART_HOME_TOOL_GROUP_MCP   20u
 
 /* cAGENT category_id：smart_home 设置页的展示分类。 */
 typedef enum {

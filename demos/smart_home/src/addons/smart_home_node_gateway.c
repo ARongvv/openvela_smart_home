@@ -27,6 +27,7 @@
 
 #define SMART_HOME_NODE_SECRETS_VERSION 1
 #define SMART_HOME_NODE_SECRETS_MAX_SIZE 2048u
+#define SMART_HOME_NODE_STACK_ALIGNMENT 16u
 
 struct smart_home_node_gateway {
     agent_t *agent;
@@ -37,15 +38,53 @@ struct smart_home_node_gateway {
     sem_t mutation_sem;
     pthread_mutex_t state_mutex;
     pthread_t mutation_worker;
+    caddons_thread_stack_t mutation_stack;
     bool sem_ready;
     bool state_mutex_ready;
     bool worker_started;
     bool stopping;
 };
 
-static uint8_t
-g_node_gateway_worker_stack[CONFIG_SMART_HOME_NODE_GATEWAY_WORKER_STACKSIZE]
-    SMART_HOME_SRAM_DATA;
+static int node_stack_alloc(size_t stack_size, caddons_thread_stack_t *stack,
+                            void *user_data)
+{
+    uintptr_t address;
+    void *allocation;
+
+    (void)user_data;
+    if (!stack || stack_size > SIZE_MAX - (SMART_HOME_NODE_STACK_ALIGNMENT - 1u)) {
+        return CADDONS_ERR_INVALID;
+    }
+
+    memset(stack, 0, sizeof(*stack));
+    allocation = smart_home_bulk_alloc(
+        stack_size + SMART_HOME_NODE_STACK_ALIGNMENT - 1u);
+    if (!allocation) {
+        return CADDONS_ERR_NOMEM;
+    }
+
+    address = (uintptr_t)allocation;
+    address = (address + SMART_HOME_NODE_STACK_ALIGNMENT - 1u)
+              & ~(uintptr_t)(SMART_HOME_NODE_STACK_ALIGNMENT - 1u);
+    stack->allocation = allocation;
+    stack->stack = (void *)address;
+    stack->stack_size = stack_size;
+    ov_mem_region_log("node-psram-stack", stack->stack);
+    return CADDONS_OK;
+}
+
+static void node_stack_free(caddons_thread_stack_t *stack, void *user_data)
+{
+    (void)user_data;
+    if (!stack) {
+        return;
+    }
+
+    if (stack->allocation) {
+        smart_home_bulk_free(stack->allocation);
+    }
+    memset(stack, 0, sizeof(*stack));
+}
 
 static void secure_clear(void *buffer, size_t size)
 {
@@ -252,18 +291,24 @@ static int start_worker(smart_home_node_gateway_t *gateway)
     if (pthread_attr_init(&attributes) != 0) {
         return CADDONS_ERR_INTERNAL;
     }
-#ifdef __NuttX__
-    rc = pthread_attr_setstack(&attributes, g_node_gateway_worker_stack,
-                               sizeof(g_node_gateway_worker_stack));
+    rc = node_stack_alloc(CONFIG_SMART_HOME_NODE_GATEWAY_WORKER_STACKSIZE,
+                          &gateway->mutation_stack, gateway);
     if (rc != 0) {
         pthread_attr_destroy(&attributes);
+        return rc;
+    }
+    rc = pthread_attr_setstack(&attributes, gateway->mutation_stack.stack,
+                               gateway->mutation_stack.stack_size);
+    if (rc != 0) {
+        pthread_attr_destroy(&attributes);
+        node_stack_free(&gateway->mutation_stack, gateway);
         return CADDONS_ERR_INVALID;
     }
-#endif
     rc = pthread_create(&gateway->mutation_worker, &attributes,
                         mutation_worker, gateway);
     pthread_attr_destroy(&attributes);
     if (rc != 0) {
+        node_stack_free(&gateway->mutation_stack, gateway);
         return CADDONS_ERR_INTERNAL;
     }
     gateway->worker_started = true;
@@ -290,6 +335,7 @@ static void destroy_gateway(smart_home_node_gateway_t *gateway)
     if (gateway->worker_started) {
         pthread_join(gateway->mutation_worker, NULL);
     }
+    node_stack_free(&gateway->mutation_stack, gateway);
     if (gateway->gateway) {
         caddons_node_gateway_destroy(gateway->gateway);
     }
@@ -355,6 +401,9 @@ int smart_home_node_gateway_start(smart_home_node_gateway_t **gateway_out,
     transport_config.max_peers = CAGENT_ADDONS_MAX_NODES;
     transport_config.connect_timeout_ms = CAGENT_ADDONS_WS_CONNECT_TIMEOUT_MS;
     transport_config.io_timeout_ms = CAGENT_ADDONS_WS_IO_TIMEOUT_MS;
+    transport_config.stack_provider.alloc_fn = node_stack_alloc;
+    transport_config.stack_provider.free_fn = node_stack_free;
+    transport_config.stack_provider.user_data = gateway;
     gateway->transport = caddons_ws_transport_create(&transport_config);
     if (!gateway->transport) {
         rc = CADDONS_ERR_NOMEM;
@@ -373,6 +422,7 @@ int smart_home_node_gateway_start(smart_home_node_gateway_t **gateway_out,
     gateway_config.invoke_timeout_ms = CAGENT_ADDONS_INVOKE_TIMEOUT_MS;
     gateway_config.catalog_changed_fn = catalog_changed;
     gateway_config.catalog_changed_user_data = gateway;
+    gateway_config.stack_provider = transport_config.stack_provider;
     gateway->gateway = caddons_node_gateway_create(&gateway_config);
     secure_clear(shared_token, sizeof(shared_token));
     if (!gateway->gateway) {

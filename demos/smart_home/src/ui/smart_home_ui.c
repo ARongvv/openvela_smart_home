@@ -1,5 +1,6 @@
 #include "smart_home_ui.h"
 #include "../config/smart_home_config.h"
+#include "../agent/smart_home_tool_metadata.h"
 #ifdef CONFIG_SMART_HOME_MCP_BRIDGE
 #include "../addons/smart_home_mcp_bridge.h"
 #endif
@@ -155,6 +156,79 @@ static int handle_mcp_command(smart_home_agent_app_t *app, const char *input)
     return 1;
 }
 
+#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+typedef struct {
+    size_t count;
+} node_status_writer_t;
+
+static int print_node_tool_status(const agent_tool_info_t *tool,
+                                  void *user_data)
+{
+    node_status_writer_t *writer = user_data;
+
+    if (!tool || !writer) {
+        return AGENT_ERROR_INVALID;
+    }
+    if (tool->group_id != SMART_HOME_TOOL_GROUP_NODE) {
+        return AGENT_OK;
+    }
+
+    if (tool->description && tool->description[0]) {
+        printf("  %s [%s]: %s\n",
+               tool->name ? tool->name : "-",
+               tool->enabled ? "enabled" : "disabled",
+               tool->description);
+    } else {
+        printf("  %s [%s]\n",
+               tool->name ? tool->name : "-",
+               tool->enabled ? "enabled" : "disabled");
+    }
+    writer->count++;
+    return AGENT_OK;
+}
+#endif
+
+static int handle_node_command(smart_home_agent_app_t *app, const char *input)
+{
+    if (!app || !input || strncmp(input, "node", 4) != 0 ||
+        (input[4] != '\0' && input[4] != ' ' && input[4] != '\t')) {
+        return 0;
+    }
+
+    if (strcmp(input, "node status") != 0) {
+        printf("usage: node status\n");
+        return 1;
+    }
+
+#ifndef CONFIG_SMART_HOME_NODE_GATEWAY
+    printf("Node gateway is not enabled in this build.\n");
+    return 1;
+#else
+    node_status_writer_t writer = {0};
+    int ret;
+
+    if (!app->node_gateway) {
+        printf("Node gateway is unavailable; check its startup configuration.\n");
+        return 1;
+    }
+
+    ret = smart_home_agent_app_enumerate_tools(app,
+                                               print_node_tool_status,
+                                               &writer);
+    if (ret != AGENT_OK) {
+        printf("Node status read failed: %d\n", ret);
+        return 1;
+    }
+
+    if (writer.count == 0u) {
+        printf("Node: no registered tools.\n");
+    } else {
+        printf("Node: %lu registered tool(s).\n", (unsigned long)writer.count);
+    }
+    return 1;
+#endif
+}
+
 void smart_home_ui_event_cb(const agent_event_t *event, void *user_data)
 {
     uint64_t *run_start_ms = (uint64_t *)user_data;
@@ -276,6 +350,10 @@ int smart_home_ui_run(smart_home_agent_app_t *app)
         }
 
         if (handle_mcp_command(app, input)) {
+            continue;
+        }
+
+        if (handle_node_command(app, input)) {
             continue;
         }
 
