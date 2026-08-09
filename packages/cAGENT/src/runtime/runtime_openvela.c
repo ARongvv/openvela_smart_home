@@ -45,13 +45,24 @@
 
 void ov_mem_region_log(const char *label, const void *pointer)
 {
-    const char *region = pointer ? "unclassified" : "null";
+    const char *region;
 
-    /*
-     * Keep cAGENT on the public ESP32-S3 API surface.  The private
-     * hardware/esp32s3_soc.h header depends on ESP HAL include paths that
-     * are intentionally unavailable to application libraries.
-     */
+    if (!pointer) {
+        region = "null";
+    }
+#if defined(CONFIG_ARCH_CHIP_ESP32S3) && \
+    defined(CONFIG_ESP32S3_SPIRAM_BULK_POOL_SIZE) && \
+    CONFIG_ESP32S3_SPIRAM_BULK_POOL_SIZE > 0
+    else if (esp32s3_ptr_is_extram(pointer)) {
+        region = "PSRAM";
+    } else {
+        region = "SRAM";
+    }
+#else
+    else {
+        region = "unknown";
+    }
+#endif
 
     printf("[cagent_mem] %s ptr=%p region=%s\n",
            label ? label : "pointer", pointer, region);
