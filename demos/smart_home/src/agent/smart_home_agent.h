@@ -94,3 +94,7 @@ int smart_home_agent_app_enumerate_tools(
     const smart_home_agent_app_t *app,
     agent_tool_enumerate_fn callback,
     void *user_data);
+/** 仅允许启用/禁用本地注册工具，远端 Node/MCP 工具由各自连接管理。 */
+int smart_home_agent_app_set_local_tool_enabled(smart_home_agent_app_t *app,
+                                                const char *tool_name,
+                                                int enabled);

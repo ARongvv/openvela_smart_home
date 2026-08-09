@@ -12,6 +12,7 @@
 #include "../config/smart_home_backends.h"
 #include "../config/smart_home_config.h"
 #include "../device/smart_home_device.h"
+#include "smart_home_tool_metadata.h"
 #include "../smart_home_cpu_debug.h"
 #include <cagent/runtime_openvela.h>
 #include "../skills/smart_home_skills.h"
@@ -468,4 +469,64 @@ int smart_home_agent_app_enumerate_tools(
     pthread_mutex_unlock((pthread_mutex_t *)&app->agent_mutex);
 #endif
     return ret;
+}
+
+typedef struct {
+    const char *name;
+    int is_local;
+} local_tool_match_t;
+
+static int match_local_tool(const agent_tool_info_t *tool, void *user_data)
+{
+    local_tool_match_t *match = user_data;
+
+    if (tool && match && tool->name && match->name &&
+        strcmp(tool->name, match->name) == 0 &&
+        tool->group_id == SMART_HOME_TOOL_GROUP_LOCAL) {
+        match->is_local = 1;
+    }
+
+    return AGENT_OK;
+}
+
+int smart_home_agent_app_set_local_tool_enabled(smart_home_agent_app_t *app,
+                                                const char *tool_name,
+                                                int enabled)
+{
+    local_tool_match_t match = {
+        .name = tool_name,
+        .is_local = 0,
+    };
+    int ret;
+
+    if (!app || !app->agent || !tool_name || !tool_name[0]) {
+        if (app) {
+            app->system_status.tools_status = AGENT_ERROR_INVALID;
+            smart_home_status_error(app, "Tool access", AGENT_ERROR_INVALID);
+        }
+        return AGENT_ERROR_INVALID;
+    }
+
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
+    pthread_mutex_lock(&app->agent_mutex);
+#endif
+    ret = agent_tool_enumerate(app->agent, match_local_tool, &match);
+    if (ret == AGENT_OK && !match.is_local) {
+        ret = AGENT_ERROR_NOTSUP;
+    }
+    if (ret == AGENT_OK) {
+        ret = agent_tool_set_enabled(app->agent, tool_name, enabled);
+    }
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
+    pthread_mutex_unlock(&app->agent_mutex);
+#endif
+
+    app->system_status.tools_status = ret;
+    if (ret != AGENT_OK) {
+        smart_home_status_error(app, "Tool access", ret);
+        return ret;
+    }
+
+    app->system_status.last_error[0] = '\0';
+    return AGENT_OK;
 }

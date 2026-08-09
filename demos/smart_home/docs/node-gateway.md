@@ -226,8 +226,9 @@ Node 断线或同 ID 重连时，gateway 按 `connection_gen` 标记旧工具离
 
 ### 7.1 验证手段仅 console
 
-- LVGL Settings 的 Tool Directory 是 registry 的只读动态列表；进入 Settings 时会
-  刷新当前 local、`node_*` 与 `mcp_*` 工具，不提供启停开关；
+- LVGL Settings 的 Tool Directory 会在进入 Settings 时刷新当前 local、`node_*` 与
+  `mcp_*` 工具。本地工具可通过开关启用或禁用；Node 与 MCP 工具仅展示其当前状态，
+  生命周期仍由各自的连接管理；
 - LVGL 无 Node 在线状态展示；
 - 联调验证请使用带参 console 模式（`smart_home "…"`）和 syslog。
 

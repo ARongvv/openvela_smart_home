@@ -378,10 +378,16 @@ static void apply_settings_event(lv_event_t *event)
 
 typedef struct {
     lv_obj_t *body;
+    smart_home_lvgl_t *ui;
     uint16_t category;
     size_t count;
     int have_category;
 } tool_directory_builder_t;
+
+typedef struct {
+    smart_home_lvgl_t *ui;
+    char name[];
+} local_tool_switch_context_t;
 
 static const char *tool_category_name(uint16_t category)
 {
@@ -423,10 +429,96 @@ static const char *tool_source_name(uint16_t group_id)
     }
 }
 
+static void set_tool_switch_state(lv_obj_t *sw, int enabled)
+{
+    if (!sw) {
+        return;
+    }
+
+    if (enabled) {
+        lv_obj_add_state(sw, LV_STATE_CHECKED);
+    } else {
+        lv_obj_clear_state(sw, LV_STATE_CHECKED);
+    }
+}
+
+static void local_tool_switch_event(lv_event_t *event)
+{
+    local_tool_switch_context_t *context = lv_event_get_user_data(event);
+    lv_obj_t *target = lv_event_get_target(event);
+    smart_home_lvgl_t *ui;
+    char message[96];
+    int enabled;
+    int ret;
+
+    if (lv_event_get_code(event) == LV_EVENT_DELETE) {
+        free(context);
+        return;
+    }
+
+    if (lv_event_get_code(event) != LV_EVENT_VALUE_CHANGED || !context ||
+        !target || !context->ui) {
+        return;
+    }
+
+    ui = context->ui;
+    enabled = lv_obj_has_state(target, LV_STATE_CHECKED) ? 1 : 0;
+    if (ui->request_inflight) {
+        set_tool_switch_state(target, !enabled);
+        set_settings_status(ui,
+                            "Wait for the current request to finish.",
+                            SMART_HOME_UI_COLOR_WARNING);
+        return;
+    }
+
+    ret = smart_home_agent_app_set_local_tool_enabled(ui->app,
+                                                       context->name,
+                                                       enabled);
+    if (ret != AGENT_OK) {
+        set_tool_switch_state(target, !enabled);
+        snprintf(message, sizeof(message), "Tool update failed: %d", ret);
+        set_settings_status(ui, message, SMART_HOME_UI_COLOR_DANGER);
+        return;
+    }
+
+    snprintf(message, sizeof(message), "%s %s.", context->name,
+             enabled ? "enabled" : "disabled");
+    set_settings_status(ui, message, SMART_HOME_UI_COLOR_SUCCESS);
+}
+
+static void create_local_tool_switch(lv_obj_t *parent,
+                                     smart_home_lvgl_t *ui,
+                                     const agent_tool_info_t *tool)
+{
+    local_tool_switch_context_t *context;
+    lv_obj_t *sw;
+    size_t name_length;
+
+    if (!parent || !tool || !tool->name ||
+        tool->group_id != SMART_HOME_TOOL_GROUP_LOCAL) {
+        return;
+    }
+
+    name_length = strlen(tool->name);
+    context = malloc(sizeof(*context) + name_length + 1u);
+    if (!context) {
+        return;
+    }
+
+    context->ui = ui;
+    memcpy(context->name, tool->name, name_length + 1u);
+    sw = lv_switch_create(parent);
+    lv_obj_set_size(sw, 44, 24);
+    set_tool_switch_state(sw, tool->enabled);
+    lv_obj_add_event_cb(sw, local_tool_switch_event, LV_EVENT_ALL, context);
+}
+
 static void create_tool_directory_row(lv_obj_t *parent,
+                                      smart_home_lvgl_t *ui,
                                       const agent_tool_info_t *tool)
 {
     lv_obj_t *row;
+    lv_obj_t *title_row;
     lv_obj_t *label;
     char status[64];
 
@@ -440,12 +532,24 @@ static void create_tool_directory_row(lv_obj_t *parent,
                           LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_row(row, 2, 0);
 
-    label = smart_home_lvgl_label_create(row,
+    title_row = lv_obj_create(row);
+    lv_obj_remove_style_all(title_row);
+    lv_obj_set_size(title_row, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(title_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(title_row,
+                          LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(title_row, 8, 0);
+
+    label = smart_home_lvgl_label_create(title_row,
                                          tool && tool->name ? tool->name : "",
                                          SMART_HOME_UI_COLOR_TEXT_PRIMARY,
                                          12);
-    lv_obj_set_width(label, lv_pct(100));
+    lv_obj_set_flex_grow(label, 1);
     lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+
+    create_local_tool_switch(title_row, ui, tool);
 
     snprintf(status, sizeof(status), "%s | %s%s",
              tool_source_name(tool ? tool->group_id : 0u),
@@ -482,7 +586,7 @@ static int append_tool_directory_entry(const agent_tool_info_t *tool,
         builder->have_category = 1;
         create_tool_category_label(builder->body, builder->category);
     }
-    create_tool_directory_row(builder->body, tool);
+    create_tool_directory_row(builder->body, builder->ui, tool);
     builder->count++;
     return AGENT_OK;
 }
@@ -499,6 +603,7 @@ void smart_home_lvgl_refresh_tool_directory(smart_home_lvgl_t *ui)
     lv_obj_clean(ui->settings_tool_directory_body);
     memset(&builder, 0, sizeof(builder));
     builder.body = ui->settings_tool_directory_body;
+    builder.ui = ui;
     ret = smart_home_agent_app_enumerate_tools(ui->app,
                                                append_tool_directory_entry,
                                                &builder);
