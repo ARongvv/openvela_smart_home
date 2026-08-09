@@ -209,7 +209,7 @@ static bool is_stopping(smart_home_node_gateway_t *gateway)
 
 static void *mutation_worker(void *argument)
 {
-    char stack_marker;
+    char stack_marker = 0;
     smart_home_node_gateway_t *gateway = argument;
 
     ov_mem_region_log("node-gateway-worker-stack", &stack_marker);
