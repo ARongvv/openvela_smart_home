@@ -7,11 +7,26 @@
 
 #include <ctype.h>
 #include <limits.h>
+#ifdef __NuttX__
+#include <malloc.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define OPENAI_COMPAT_MAGIC 0x4f414943u
+
+#ifdef __NuttX__
+static void openai_mem_diag(const char *point)
+{
+    struct mallinfo info = mallinfo();
+
+    printf("[cagent_mem] %s fordblks=%u mxordblk=%u uordblks=%u\n",
+           point, info.fordblks, info.mxordblk, info.uordblks);
+}
+#else
+#define openai_mem_diag(point) ((void)0)
+#endif
 
 #ifdef CAGENT_MODEL_OPENAI_DEBUG
 #define OPENAI_DEBUG_PRINTF(...) printf(__VA_ARGS__)
@@ -604,10 +619,12 @@ static int openai_compat_complete(void *provider_data,
     response_size = effective_buffer_size(provider->response_buffer_size,
                                           CAGENT_HTTP_RESPONSE_BUFFER_SIZE);
 
+    openai_mem_diag("model-request-before");
     request_body = (char *)agent_runtime_malloc(runtime, request_size);
     if (!request_body) {
         return AGENT_ERROR_NOMEM;
     }
+    openai_mem_diag("model-request-after");
 
     ret = build_request_json(provider, request, request_body, request_size);
     if (ret != AGENT_OK) {
@@ -616,6 +633,7 @@ static int openai_compat_complete(void *provider_data,
     }
 
     free_last_response(provider);
+    openai_mem_diag("model-response-before");
     provider->last_response = (char *)agent_runtime_malloc(runtime, response_size);
     if (!provider->last_response) {
         agent_runtime_free(runtime, request_body);
@@ -624,6 +642,7 @@ static int openai_compat_complete(void *provider_data,
     provider->last_response_runtime = *runtime;
     provider->has_last_response_runtime = true;
     provider->last_response[0] = '\0';
+    openai_mem_diag("model-response-after");
 
     if (provider->api_key[0] != '\0') {
         snprintf(headers,
@@ -655,6 +674,7 @@ static int openai_compat_complete(void *provider_data,
 
     ret = agent_runtime_http_post(runtime, &http_request, &http_response);
     agent_runtime_free(runtime, request_body);
+    openai_mem_diag("model-request-finished");
 
     if (provider->cancel_requested) {
         response->status = AGENT_ERROR_CANCELLED;

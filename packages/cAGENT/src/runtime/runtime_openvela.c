@@ -23,6 +23,7 @@
 #include "../types_internal.h"
 
 #include <stdarg.h>
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,6 +68,14 @@
 #endif
 
 static const char *OV_TAG = "cagent_ov";
+
+static void ov_mem_diag(const char *point)
+{
+    struct mallinfo info = mallinfo();
+
+    printf("[cagent_mem] %s fordblks=%u mxordblk=%u uordblks=%u\n",
+           point, info.fordblks, info.mxordblk, info.uordblks);
+}
 
 static void ov_tls_diag(const char *fmt, ...)
 {
@@ -341,6 +350,7 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
     uint32_t effective_timeout_ms;
     uint64_t deadline_ms;
 
+    ov_mem_diag("tls-connect-before");
     mbedtls_ssl_init(&ctx->ssl);
     mbedtls_ssl_config_init(&ctx->cfg);
     mbedtls_net_init(&ctx->net);
@@ -527,6 +537,7 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
         ov_tls_diag_mbed("ssl_setup", ret);
         return AGENT_ERROR_NETWORK;
     }
+    ov_mem_diag("tls-setup-after");
 
     if ((ret = mbedtls_ssl_set_hostname(&ctx->ssl, host)) != 0) {
         syslog(LOG_ERR, "[%s] ssl_set_hostname ret=-0x%04x\n", OV_TAG, -ret);
@@ -537,6 +548,7 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
     mbedtls_ssl_set_bio(&ctx->ssl, &ctx->net,
                         mbedtls_net_send, mbedtls_net_recv, NULL);
 
+    ov_mem_diag("tls-handshake-before");
     while ((ret = mbedtls_ssl_handshake(&ctx->ssl)) != 0) {
         uint32_t remaining_ms;
 
@@ -573,6 +585,7 @@ int ov_tls_connect(ov_tls_ctx_t *ctx,
     ov_tls_diag("phase=tls handshake_ok version=%s cipher=%s fd=%d",
                 mbedtls_ssl_get_version(&ctx->ssl),
                 mbedtls_ssl_get_ciphersuite(&ctx->ssl), ctx->net.fd);
+    ov_mem_diag("tls-handshake-after");
 
     return AGENT_OK;
 }
