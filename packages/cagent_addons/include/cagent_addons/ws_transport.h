@@ -15,6 +15,9 @@ typedef struct {
     size_t max_peers;          /* Server peers; clamped to the compiled maximum. */
     uint32_t connect_timeout_ms;
     uint32_t io_timeout_ms;    /* Handshake/control-frame deadline. */
+    /* Optional provider for accept and reader task stacks. Both callbacks
+     * must be supplied; otherwise the transport uses its default stacks. */
+    caddons_thread_stack_provider_t stack_provider;
 } caddons_ws_transport_config_t;
 
 /*

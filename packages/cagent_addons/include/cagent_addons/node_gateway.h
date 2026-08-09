@@ -38,6 +38,8 @@ typedef struct {
     uint32_t invoke_timeout_ms;
     caddons_node_catalog_fn catalog_changed_fn;
     void *catalog_changed_user_data;
+    /* Optional provider for the gateway send-worker stack. */
+    caddons_thread_stack_provider_t stack_provider;
 } caddons_node_gateway_config_t;
 
 caddons_node_gateway_t *caddons_node_gateway_create(

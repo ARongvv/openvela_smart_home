@@ -42,6 +42,7 @@ struct caddons_transport_peer {
     ws_context_t *owner;
     pthread_mutex_t send_mutex;
     pthread_t reader_thread;
+    caddons_thread_stack_t reader_stack;
     bool thread_started;
     bool joining;
     bool used;
@@ -57,6 +58,8 @@ struct ws_context {
     caddons_transport_t transport;
     pthread_mutex_t mutex;
     pthread_t accept_thread;
+    caddons_thread_stack_t accept_stack;
+    caddons_thread_stack_provider_t stack_provider;
     bool accept_started;
     bool running;
     bool server_mode;
@@ -68,6 +71,56 @@ struct ws_context {
     char server_path[WS_PATH_MAX + 1];
     caddons_transport_peer_t peers[CAGENT_ADDONS_MAX_NODES];
 };
+
+static bool stack_provider_enabled(
+    const caddons_thread_stack_provider_t *provider)
+{
+    return provider && provider->alloc_fn && provider->free_fn;
+}
+
+static void release_thread_stack(
+    const caddons_thread_stack_provider_t *provider,
+    caddons_thread_stack_t *stack)
+{
+    if (!stack) return;
+    if (stack->allocation && stack_provider_enabled(provider))
+        provider->free_fn(stack, provider->user_data);
+    else
+        memset(stack, 0, sizeof(*stack));
+}
+
+static int configure_thread_stack(
+    pthread_attr_t *attributes,
+    const caddons_thread_stack_provider_t *provider,
+    caddons_thread_stack_t *stack,
+    size_t stack_size)
+{
+    int rc;
+
+    if (stack_provider_enabled(provider)) {
+        memset(stack, 0, sizeof(*stack));
+        rc = provider->alloc_fn(stack_size, stack, provider->user_data);
+        if (rc != CADDONS_OK) return rc;
+        if (!stack->allocation || !stack->stack || stack->stack_size < stack_size) {
+            release_thread_stack(provider, stack);
+            return CADDONS_ERR_INVALID;
+        }
+        if (pthread_attr_setstack(attributes, stack->stack, stack->stack_size) != 0) {
+            release_thread_stack(provider, stack);
+            return CADDONS_ERR_INVALID;
+        }
+        return CADDONS_OK;
+    }
+
+#ifdef __NuttX__
+    if (pthread_attr_setstacksize(attributes, stack_size) != 0)
+        return CADDONS_ERR_INVALID;
+#else
+    (void)stack;
+    (void)stack_size;
+#endif
+    return CADDONS_OK;
+}
 
 static uint64_t monotonic_ms(void)
 {
@@ -514,17 +567,20 @@ static void *reader_worker(void *argument)
 static int create_reader(caddons_transport_peer_t *peer)
 {
     pthread_attr_t attributes;
+    int rc;
+
     if (pthread_attr_init(&attributes) != 0) return CADDONS_ERR_INTERNAL;
-#ifdef __NuttX__
-    if (pthread_attr_setstacksize(&attributes,
-                                  CAGENT_ADDONS_TRANSPORT_STACK_SIZE) != 0) {
+    rc = configure_thread_stack(&attributes, &peer->owner->stack_provider,
+                                &peer->reader_stack,
+                                CAGENT_ADDONS_TRANSPORT_STACK_SIZE);
+    if (rc != CADDONS_OK) {
         pthread_attr_destroy(&attributes);
-        return CADDONS_ERR_INVALID;
+        return rc;
     }
-#endif
     if (pthread_create(&peer->reader_thread, &attributes,
                        reader_worker, peer) != 0) {
         pthread_attr_destroy(&attributes);
+        release_thread_stack(&peer->owner->stack_provider, &peer->reader_stack);
         return CADDONS_ERR_INTERNAL;
     }
     pthread_attr_destroy(&attributes);
@@ -564,6 +620,8 @@ static void release_unstarted_peer(caddons_transport_peer_t *peer)
 {
     ws_context_t *context = peer->owner;
     close_peer_fd(peer);
+    if (!peer->thread_started)
+        release_thread_stack(&context->stack_provider, &peer->reader_stack);
     pthread_mutex_lock(&context->mutex);
     peer->connected = false;
     peer->used = false;
@@ -631,6 +689,7 @@ static void reap_finished_peers(ws_context_t *context)
         pthread_mutex_unlock(&context->mutex);
         if (!peer) return;
         pthread_join(thread, NULL);
+        release_thread_stack(&context->stack_provider, &peer->reader_stack);
         pthread_mutex_lock(&context->mutex);
         peer->thread_started = false;
         peer->joining = false;
@@ -751,17 +810,20 @@ fail:
 static int create_accept_thread(ws_context_t *context)
 {
     pthread_attr_t attributes;
+    int rc;
+
     if (pthread_attr_init(&attributes) != 0) return CADDONS_ERR_INTERNAL;
-#ifdef __NuttX__
-    if (pthread_attr_setstacksize(&attributes,
-                                  CAGENT_ADDONS_TRANSPORT_STACK_SIZE) != 0) {
+    rc = configure_thread_stack(&attributes, &context->stack_provider,
+                                &context->accept_stack,
+                                CAGENT_ADDONS_TRANSPORT_STACK_SIZE);
+    if (rc != CADDONS_OK) {
         pthread_attr_destroy(&attributes);
-        return CADDONS_ERR_INVALID;
+        return rc;
     }
-#endif
     if (pthread_create(&context->accept_thread, &attributes,
                        accept_worker, context) != 0) {
         pthread_attr_destroy(&attributes);
+        release_thread_stack(&context->stack_provider, &context->accept_stack);
         return CADDONS_ERR_INTERNAL;
     }
     pthread_attr_destroy(&attributes);
@@ -870,13 +932,19 @@ static int transport_stop(caddons_transport_t *transport)
     if (context->accept_started) {
         pthread_join(context->accept_thread, NULL);
         context->accept_started = false;
+        release_thread_stack(&context->stack_provider, &context->accept_stack);
     }
     for (i = 0; i < context->max_peers; i++)
         if (context->peers[i].used) shutdown_peer(&context->peers[i]);
     for (i = 0; i < context->max_peers; i++) {
         caddons_transport_peer_t *peer = &context->peers[i];
-        if (peer->thread_started && !peer->joining)
+        bool joined = false;
+        if (peer->thread_started && !peer->joining) {
             pthread_join(peer->reader_thread, NULL);
+            joined = true;
+        }
+        if (joined)
+            release_thread_stack(&context->stack_provider, &peer->reader_stack);
         close_peer_fd(peer);
         pthread_mutex_lock(&context->mutex);
         peer->thread_started = false;
@@ -925,6 +993,8 @@ caddons_transport_t *caddons_ws_transport_create(
         ? config->connect_timeout_ms : CAGENT_ADDONS_WS_CONNECT_TIMEOUT_MS;
     context->io_timeout_ms = config && config->io_timeout_ms
         ? config->io_timeout_ms : CAGENT_ADDONS_WS_IO_TIMEOUT_MS;
+    if (config && stack_provider_enabled(&config->stack_provider))
+        context->stack_provider = config->stack_provider;
     context->transport.ops = &g_ws_ops;
     context->transport.context = context;
     if (pthread_mutex_init(&context->mutex, NULL) != 0) {

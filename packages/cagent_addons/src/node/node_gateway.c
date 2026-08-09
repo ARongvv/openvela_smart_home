@@ -68,6 +68,8 @@ struct caddons_node_gateway {
     pthread_mutex_t mutex;
     pthread_cond_t send_condition;
     pthread_t send_thread;
+    caddons_thread_stack_t send_stack;
+    caddons_thread_stack_provider_t stack_provider;
     bool send_thread_started;
     bool running;
     uint64_t next_connection_gen;
@@ -78,6 +80,54 @@ struct caddons_node_gateway {
     node_entry_t nodes[CAGENT_ADDONS_MAX_NODES];
     pending_entry_t pending[CAGENT_ADDONS_MAX_PENDING];
 };
+
+static bool stack_provider_enabled(
+    const caddons_thread_stack_provider_t *provider)
+{
+    return provider && provider->alloc_fn && provider->free_fn;
+}
+
+static void release_send_stack(caddons_node_gateway_t *gateway)
+{
+    if (!gateway->send_stack.allocation) return;
+    if (stack_provider_enabled(&gateway->stack_provider))
+        gateway->stack_provider.free_fn(&gateway->send_stack,
+                                        gateway->stack_provider.user_data);
+    else
+        memset(&gateway->send_stack, 0, sizeof(gateway->send_stack));
+}
+
+static int configure_send_stack(caddons_node_gateway_t *gateway,
+                                pthread_attr_t *attributes)
+{
+    int rc;
+
+    if (stack_provider_enabled(&gateway->stack_provider)) {
+        memset(&gateway->send_stack, 0, sizeof(gateway->send_stack));
+        rc = gateway->stack_provider.alloc_fn(CAGENT_ADDONS_GATEWAY_STACK_SIZE,
+                                              &gateway->send_stack,
+                                              gateway->stack_provider.user_data);
+        if (rc != CADDONS_OK) return rc;
+        if (!gateway->send_stack.allocation || !gateway->send_stack.stack
+            || gateway->send_stack.stack_size < CAGENT_ADDONS_GATEWAY_STACK_SIZE) {
+            release_send_stack(gateway);
+            return CADDONS_ERR_INVALID;
+        }
+        if (pthread_attr_setstack(attributes, gateway->send_stack.stack,
+                                  gateway->send_stack.stack_size) != 0) {
+            release_send_stack(gateway);
+            return CADDONS_ERR_INVALID;
+        }
+        return CADDONS_OK;
+    }
+
+#ifdef __NuttX__
+    if (pthread_attr_setstacksize(attributes,
+                                  CAGENT_ADDONS_GATEWAY_STACK_SIZE) != 0)
+        return CADDONS_ERR_INVALID;
+#endif
+    return CADDONS_OK;
+}
 
 static uint64_t monotonic_ms(void)
 {
@@ -654,6 +704,8 @@ caddons_node_gateway_t *caddons_node_gateway_create(
         ? config->invoke_timeout_ms : CAGENT_ADDONS_INVOKE_TIMEOUT_MS;
     gateway->catalog_changed_fn = config->catalog_changed_fn;
     gateway->catalog_changed_user_data = config->catalog_changed_user_data;
+    if (stack_provider_enabled(&config->stack_provider))
+        gateway->stack_provider = config->stack_provider;
     if (pthread_mutex_init(&gateway->mutex, NULL) != 0) {
         free(gateway);
         return NULL;
@@ -698,18 +750,17 @@ int caddons_node_gateway_start(caddons_node_gateway_t *gateway)
         pthread_mutex_unlock(&gateway->mutex);
         return CADDONS_ERR_INTERNAL;
     }
-#ifdef __NuttX__
-    if (pthread_attr_setstacksize(&attributes,
-                                  CAGENT_ADDONS_GATEWAY_STACK_SIZE) != 0) {
+    rc = configure_send_stack(gateway, &attributes);
+    if (rc != CADDONS_OK) {
         pthread_attr_destroy(&attributes);
         pthread_mutex_lock(&gateway->mutex);
         gateway->running = false;
         pthread_mutex_unlock(&gateway->mutex);
-        return CADDONS_ERR_INVALID;
+        return rc;
     }
-#endif
     if (pthread_create(&gateway->send_thread, &attributes, send_worker, gateway) != 0) {
         pthread_attr_destroy(&attributes);
+        release_send_stack(gateway);
         pthread_mutex_lock(&gateway->mutex); gateway->running = false;
         pthread_mutex_unlock(&gateway->mutex); return CADDONS_ERR_INTERNAL;
     }
@@ -758,6 +809,7 @@ int caddons_node_gateway_stop(caddons_node_gateway_t *gateway)
     if (gateway->send_thread_started) {
         pthread_join(gateway->send_thread, NULL);
         gateway->send_thread_started = false;
+        release_send_stack(gateway);
     }
     for (i = 0; i < remove_count; i++)
         caddons_remote_catalog_remove_source(gateway->catalog, CADDONS_TOOL_NODE,
@@ -772,6 +824,7 @@ void caddons_node_gateway_destroy(caddons_node_gateway_t *gateway)
     if (!gateway) return;
     if (gateway->running || gateway->send_thread_started)
         caddons_node_gateway_stop(gateway);
+    release_send_stack(gateway);
     caddons_transport_set_event_fn(gateway->transport, NULL, NULL);
     for (i = 0; i < CAGENT_ADDONS_MAX_PENDING; i++)
         pthread_cond_destroy(&gateway->pending[i].condition);

@@ -25,6 +25,28 @@ extern "C" {
 typedef struct caddons_transport caddons_transport_t;
 typedef struct caddons_transport_peer caddons_transport_peer_t;
 
+/* Optional caller-owned storage for a pthread stack. allocation is the value
+ * passed back to free_fn; stack is the aligned address passed to pthread. */
+typedef struct {
+    void *allocation;
+    void *stack;
+    size_t stack_size;
+} caddons_thread_stack_t;
+
+typedef int (*caddons_thread_stack_alloc_fn)(
+    size_t stack_size,
+    caddons_thread_stack_t *stack,
+    void *user_data);
+typedef void (*caddons_thread_stack_free_fn)(
+    caddons_thread_stack_t *stack,
+    void *user_data);
+
+typedef struct {
+    caddons_thread_stack_alloc_fn alloc_fn;
+    caddons_thread_stack_free_fn free_fn;
+    void *user_data;
+} caddons_thread_stack_provider_t;
+
 typedef enum {
     CADDONS_TRANSPORT_CONNECTED = 0,
     CADDONS_TRANSPORT_DATA,
