@@ -1,6 +1,7 @@
 #include "../agent/smart_home_agent.h"
 #include "../config/smart_home_config.h"
 #include "../net/smart_home_network.h"
+#include "../smart_home_cpu_debug.h"
 #include "../ui/smart_home_ui.h"
 #ifdef CONFIG_SMART_HOME_APP_BRIDGE
 #include "../addons/smart_home_app_bridge.h"
@@ -48,6 +49,7 @@ int main(int argc, char *argv[])
                 "Network init failed: %d (continuing)\n",
                 network_ret);
     }
+    smart_home_cpu_debug_log("main-network-ready");
 
     ret = smart_home_agent_app_init(&app);
     if (ret != AGENT_OK) {
@@ -65,6 +67,7 @@ int main(int argc, char *argv[])
 #endif
 
 #ifdef CONFIG_SMART_HOME_DEMO_UI_LVGL
+    smart_home_cpu_debug_log("main-before-ui");
     if (argc > 1) {
         ret = smart_home_ui_run_once(&app, argv[1]);
     } else {

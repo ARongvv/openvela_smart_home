@@ -3,6 +3,7 @@
  */
 
 #include "smart_home_lvgl_internal.h"
+#include "../../smart_home_cpu_debug.h"
 
 #include <nuttx/config.h>
 
@@ -155,6 +156,8 @@ int smart_home_lvgl_run(smart_home_agent_app_t *app,
         return AGENT_ERROR_BUSY;
     }
 
+    smart_home_cpu_debug_log("lvgl-run-start");
+
 #ifdef NEED_BOARDINIT
     boardctl(BOARDIOC_INIT, 0);
 #endif
@@ -221,6 +224,7 @@ int smart_home_lvgl_run(smart_home_agent_app_t *app,
 #ifdef CONFIG_LV_USE_NUTTX_LIBUV
     smart_home_lvgl_uv_loop(&ui_loop, &result, ui);
 #else
+    smart_home_cpu_debug_log("lvgl-loop-start");
     for (;;) {
         uint32_t idle;
 

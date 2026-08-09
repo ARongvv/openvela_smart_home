@@ -5,6 +5,7 @@
 #include "smart_home_lvgl_internal.h"
 
 #include "../../config/smart_home_config.h"
+#include "../../smart_home_cpu_debug.h"
 
 #include <arpa/inet.h>
 #include <nuttx/sched.h>
@@ -193,11 +194,14 @@ static void *agent_worker_main(void *arg)
         return NULL;
     }
 
+    smart_home_cpu_debug_log("lvgl-agent-worker-start");
+
 #ifdef CONFIG_SMART_HOME_DEMO_DEBUG_LOG
     agent_worker_log_context("start", job->ui ? job->ui->app : NULL);
 #endif
 
     done = job->done;
+    smart_home_cpu_debug_log("lvgl-agent-before-agent");
     done->ret = smart_home_agent_run(job->ui->app,
                                      job->input,
                                      done->output,

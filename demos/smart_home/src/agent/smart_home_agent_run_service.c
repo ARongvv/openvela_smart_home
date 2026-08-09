@@ -1,5 +1,6 @@
 #include "smart_home_agent_run_service.h"
 #include "smart_home_agent.h"
+#include "../smart_home_cpu_debug.h"
 
 #include <pthread.h>
 #include <semaphore.h>
@@ -54,6 +55,7 @@ static void *run_worker(void *argument)
     char output[RUN_TEXT_SIZE];
     int ret;
 
+    smart_home_cpu_debug_log("app-run-worker-start");
     while (sem_wait(&service->pending) == 0) {
         pthread_mutex_lock(&service->mutex);
         if (service->stopping) { pthread_mutex_unlock(&service->mutex); break; }
@@ -63,6 +65,7 @@ static void *run_worker(void *argument)
         service->queued = 0;
         pthread_mutex_unlock(&service->mutex);
         notify(service, "agent_run_started", "{\"status\":\"running\"}");
+        smart_home_cpu_debug_log("app-run-before-agent");
         ret = smart_home_agent_run(service->app, input, output, sizeof(output));
         pthread_mutex_lock(&service->mutex);
         strncpy(service->output, output, sizeof(service->output) - 1u);
