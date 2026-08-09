@@ -299,6 +299,32 @@ static uint32_t ov_tls_remaining_ms(uint64_t deadline_ms)
     return remaining > UINT32_MAX ? UINT32_MAX : (uint32_t)remaining;
 }
 
+static int ov_tls_wait_io(ov_tls_ctx_t *ctx, int tls_ret,
+                          uint64_t deadline_ms,
+                          uint32_t fallback_timeout_ms,
+                          const char *phase)
+{
+    short events;
+    uint32_t remaining_ms;
+
+    if (tls_ret == MBEDTLS_ERR_SSL_WANT_READ) {
+        events = POLLIN;
+    } else if (tls_ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
+        events = POLLOUT;
+    } else {
+        return AGENT_ERROR_NETWORK;
+    }
+
+    remaining_ms = deadline_ms ? ov_tls_remaining_ms(deadline_ms) :
+                   fallback_timeout_ms;
+    if (remaining_ms == 0u ||
+        ov_tls_wait_fd(ctx, events, remaining_ms, phase) != 0) {
+        return AGENT_ERROR_TIMEOUT;
+    }
+
+    return AGENT_OK;
+}
+
 ov_tls_ctx_t *ov_tls_create(void)
 {
     ov_tls_ctx_t *ctx;
@@ -752,13 +778,23 @@ static int ov_tls_write_request(ov_tls_ctx_t *ctx,
 static int ov_tls_read_response(ov_tls_ctx_t *ctx,
                                  char *resp_buf,
                                  size_t resp_cap,
-                                 size_t *out_body_len)
+                                 size_t *out_body_len,
+                                 uint32_t timeout_ms)
 {
     char *raw = malloc(CAGENT_OV_TLS_READ_BUF_SIZE);
+    uint32_t effective_timeout_ms;
+    uint64_t deadline_ms;
     if (!raw) {
         return AGENT_ERROR_NOMEM;
     }
     ov_mem_region_log("tls-read-buffer", raw);
+
+    effective_timeout_ms = timeout_ms ? timeout_ms :
+                           CAGENT_OV_SOCKET_TIMEOUT_SEC * 1000u;
+    deadline_ms = ov_tls_monotonic_ms();
+    if (deadline_ms) {
+        deadline_ms += effective_timeout_ms;
+    }
 
     size_t raw_len = 0;
     int eof = 0;
@@ -777,7 +813,16 @@ static int ov_tls_read_response(ov_tls_ctx_t *ctx,
         } else if (ret == 0 || ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
             eof = 1;
             break;
-        } else if (ret != MBEDTLS_ERR_SSL_WANT_READ) {
+        } else if (ret == MBEDTLS_ERR_SSL_WANT_READ ||
+                   ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
+            ret = ov_tls_wait_io(ctx, ret, deadline_ms,
+                                 effective_timeout_ms,
+                                 "tls_response_header");
+            if (ret != AGENT_OK) {
+                free(raw);
+                return ret;
+            }
+        } else {
             syslog(LOG_ERR, "[%s] ssl_read (header) ret=-0x%04x\n", OV_TAG, -ret);
             ov_tls_diag_mbed("ssl_read header", ret);
             free(raw);
@@ -848,9 +893,17 @@ static int ov_tls_read_response(ov_tls_ctx_t *ctx,
                 resp_pos += (size_t)ret;
             } else if (ret == 0 || ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
                 break;
-            } else if (ret != MBEDTLS_ERR_SSL_WANT_READ) {
+            } else if (ret == MBEDTLS_ERR_SSL_WANT_READ ||
+                       ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
+                ret = ov_tls_wait_io(ctx, ret, deadline_ms,
+                                     effective_timeout_ms,
+                                     "tls_response_body");
+                if (ret != AGENT_OK) {
+                    return ret;
+                }
+            } else {
                 ov_tls_diag_mbed("ssl_read body", ret);
-                break;
+                return AGENT_ERROR_NETWORK;
             }
         }
     }
@@ -921,7 +974,8 @@ static int ov_http_post(const agent_http_request_t *request,
     int http_status = ov_tls_read_response(&ctx,
                                             response->body,
                                             response->body_size,
-                                            &body_len);
+                                            &body_len,
+                                            request->timeout_ms);
 
     ov_tls_ctx_free(&ctx);
 
