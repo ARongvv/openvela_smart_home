@@ -1,5 +1,8 @@
 #include "smart_home_ui.h"
 #include "../config/smart_home_config.h"
+#ifdef CONFIG_SMART_HOME_MCP_BRIDGE
+#include "../addons/smart_home_mcp_bridge.h"
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -86,6 +89,69 @@ static int handle_env_command(smart_home_agent_app_t *app, const char *input)
            state->env_temperature,
            state->env_humidity,
            state->env_light);
+    return 1;
+}
+
+static int handle_mcp_command(smart_home_agent_app_t *app, const char *input)
+{
+    if (!app || !input || strncmp(input, "mcp", 3) != 0 ||
+        (input[3] != '\0' && input[3] != ' ' && input[3] != '\t')) {
+        return 0;
+    }
+
+#ifdef CONFIG_SMART_HOME_MCP_BRIDGE
+    if (strcmp(input, "mcp discover") == 0) {
+        int ret;
+
+        if (!app->mcp_bridge) {
+            printf("MCP bridge is unavailable; check its startup configuration.\n");
+            return 1;
+        }
+
+        ret = smart_home_mcp_bridge_request_discover(app->mcp_bridge);
+        if (ret == AGENT_OK) {
+            printf("MCP discovery requested. Use 'mcp status' to check progress.\n");
+        } else if (ret == AGENT_ERROR_BUSY) {
+            printf("MCP discovery is already running.\n");
+        } else {
+            printf("MCP discovery request failed: %d\n", ret);
+        }
+        return 1;
+    }
+
+    if (strcmp(input, "mcp status") == 0) {
+        static const char *const states[] = {
+            "Manual", "Connecting", "Connected", "Failed"
+        };
+        smart_home_mcp_state_t state;
+        int last_error = 0;
+        int ret;
+
+        if (!app->mcp_bridge) {
+            printf("MCP bridge is unavailable; check its startup configuration.\n");
+            return 1;
+        }
+
+        ret = smart_home_mcp_bridge_get_state(app->mcp_bridge,
+                                               &state, &last_error);
+        if (ret != AGENT_OK || state < SMART_HOME_MCP_STATE_IDLE ||
+            state > SMART_HOME_MCP_STATE_FAILED) {
+            printf("MCP status read failed: %d\n", ret);
+            return 1;
+        }
+
+        printf("MCP: %s (last_error=%d)\n", states[state], last_error);
+        return 1;
+    }
+#else
+    (void)app;
+    if (strcmp(input, "mcp discover") == 0 || strcmp(input, "mcp status") == 0) {
+        printf("MCP bridge is not enabled in this build.\n");
+        return 1;
+    }
+#endif
+
+    printf("usage: mcp discover | mcp status\n");
     return 1;
 }
 
@@ -206,6 +272,10 @@ int smart_home_ui_run(smart_home_agent_app_t *app)
         }
 
         if (handle_env_command(app, input)) {
+            continue;
+        }
+
+        if (handle_mcp_command(app, input)) {
             continue;
         }
 

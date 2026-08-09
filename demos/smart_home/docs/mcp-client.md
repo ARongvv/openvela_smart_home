@@ -82,6 +82,22 @@ allowlist 是设备 policy：Server 即使发布其他工具也不会注册。`a
 `tools/list` 失败，状态也只会收敛到 `Failed (<err>)`，不应影响本地工具、Node gateway
 或 LVGL 响应。再次点击会清除上次 session 和远程目录，并执行一次完整重新协商。
 
+Console UI 使用同一份 bridge，但没有 Settings 页面。启动交互式 `smart_home` 后，使用
+以下本地命令触发和观察发现，不会把命令发送给模型：
+
+```text
+home> mcp status
+MCP: Manual (last_error=0)
+home> mcp discover
+MCP discovery requested. Use 'mcp status' to check progress.
+home> mcp status
+MCP: Connected (last_error=0)
+```
+
+`mcp discover` 只将工作投递到 MCP operation worker 并立即返回；连接、初始化和
+`tools/list` 仍在该 worker 的独立栈中完成。状态为 `Connected` 后，再输入天气等请求，
+模型才可以调用已注册的 `mcp_<server>_<tool>`。
+
 ## 3. QEMU fake server
 
 ### 3.1 独立协议探针
