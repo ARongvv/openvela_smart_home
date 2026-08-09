@@ -184,6 +184,14 @@ websocat -H="Authorization: Bearer $APP_TOKEN" \
   "ws://$IP:8080/v1/events"
 ```
 
+若主机已有 Node.js，也可使用 `wscat`：
+
+```bash
+npm install -g wscat
+wscat -c "ws://$IP:8080/v1/events" \
+  -H "Authorization: Bearer $APP_TOKEN"
+```
+
 没有 `websocat` 时，可在主机 Python 虚拟环境安装并使用 `websocket-client`：
 
 ```bash
