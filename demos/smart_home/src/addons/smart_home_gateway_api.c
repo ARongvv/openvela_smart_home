@@ -127,6 +127,158 @@ static int handle_command(smart_home_agent_app_t *app,
     return AGENT_OK;
 }
 
+typedef struct {
+    smart_home_gateway_response_t *response;
+    size_t offset;
+    size_t count;
+} tool_catalog_writer_t;
+
+static int append_catalog_text(tool_catalog_writer_t *writer,
+                               const char *text)
+{
+    size_t length;
+
+    if (!writer || !writer->response || !text ||
+        writer->offset >= sizeof(writer->response->body)) {
+        return AGENT_ERROR_LIMIT;
+    }
+
+    length = strlen(text);
+    if (length >= sizeof(writer->response->body) - writer->offset) {
+        return AGENT_ERROR_LIMIT;
+    }
+
+    memcpy(writer->response->body + writer->offset, text, length);
+    writer->offset += length;
+    writer->response->body[writer->offset] = '\0';
+    return AGENT_OK;
+}
+
+static int append_catalog_json_string(tool_catalog_writer_t *writer,
+                                      const char *text)
+{
+    const unsigned char *cursor = (const unsigned char *)(text ? text : "");
+    char escaped[7];
+    int ret;
+
+    ret = append_catalog_text(writer, "\"");
+    if (ret != AGENT_OK) {
+        return ret;
+    }
+
+    while (*cursor) {
+        switch (*cursor) {
+        case '\\':
+            ret = append_catalog_text(writer, "\\\\");
+            break;
+        case '\"':
+            ret = append_catalog_text(writer, "\\\"");
+            break;
+        case '\b':
+            ret = append_catalog_text(writer, "\\b");
+            break;
+        case '\f':
+            ret = append_catalog_text(writer, "\\f");
+            break;
+        case '\n':
+            ret = append_catalog_text(writer, "\\n");
+            break;
+        case '\r':
+            ret = append_catalog_text(writer, "\\r");
+            break;
+        case '\t':
+            ret = append_catalog_text(writer, "\\t");
+            break;
+        default:
+            if (*cursor < 0x20u) {
+                snprintf(escaped, sizeof(escaped), "\\u%04x", *cursor);
+                ret = append_catalog_text(writer, escaped);
+            } else {
+                escaped[0] = (char)*cursor;
+                escaped[1] = '\0';
+                ret = append_catalog_text(writer, escaped);
+            }
+            break;
+        }
+
+        if (ret != AGENT_OK) {
+            return ret;
+        }
+        cursor++;
+    }
+
+    return append_catalog_text(writer, "\"");
+}
+
+static const char *tool_source_name(uint16_t group_id)
+{
+    switch (group_id) {
+    case 0u:
+        return "local";
+    case 10u:
+        return "node";
+    case 20u:
+        return "mcp";
+    default:
+        return "other";
+    }
+}
+
+static int append_catalog_tool(const agent_tool_info_t *tool,
+                               void *user_data)
+{
+    tool_catalog_writer_t *writer = user_data;
+    char fields[192];
+    int length;
+    int ret;
+
+    if (!tool || !writer || !tool->name) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    ret = append_catalog_text(writer, writer->count ? ",{\"id\":" : "{\"id\":");
+    if (ret == AGENT_OK) {
+        ret = append_catalog_json_string(writer, tool->name);
+    }
+    if (ret == AGENT_OK) {
+        ret = append_catalog_text(writer, ",\"name\":");
+    }
+    if (ret == AGENT_OK) {
+        ret = append_catalog_json_string(writer, tool->name);
+    }
+    if (ret == AGENT_OK) {
+        ret = append_catalog_text(writer, ",\"description\":");
+    }
+    if (ret == AGENT_OK) {
+        ret = append_catalog_json_string(writer, tool->description);
+    }
+    if (ret != AGENT_OK) {
+        return ret;
+    }
+
+    length = snprintf(fields, sizeof(fields),
+                      ",\"source\":\"%s\",\"groupId\":%u,"
+                      "\"categoryId\":%u,\"enabled\":%s,"
+                      "\"visible\":true,\"llmVisible\":%s,"
+                      "\"readOnly\":%s,\"timeoutMs\":%lu}",
+                      tool_source_name(tool->group_id),
+                      (unsigned int)tool->group_id,
+                      (unsigned int)tool->category_id,
+                      tool->enabled ? "true" : "false",
+                      tool->llm_visible ? "true" : "false",
+                      (tool->flags & AGENT_TOOL_FLAG_READ_ONLY) ? "true" : "false",
+                      (unsigned long)tool->timeout_ms);
+    if (length < 0 || (size_t)length >= sizeof(fields)) {
+        return AGENT_ERROR_LIMIT;
+    }
+
+    ret = append_catalog_text(writer, fields);
+    if (ret == AGENT_OK) {
+        writer->count++;
+    }
+    return ret;
+}
+
 static int handle_catalog(smart_home_agent_app_t *app, const char *path,
                           smart_home_gateway_response_t *response)
 {
@@ -136,21 +288,24 @@ static int handle_catalog(smart_home_agent_app_t *app, const char *path,
 
     response->status_code = 200;
     if (strcmp(path, "/v1/catalog/tools") == 0) {
-        n = snprintf(response->body, sizeof(response->body), "{\"tools\":[");
-        offset = n > 0 ? (size_t)n : sizeof(response->body);
-        for (i = 0; i < smart_home_agent_tool_access_count() &&
-                    offset < sizeof(response->body); i++) {
-            const smart_home_tool_access_item_t *item =
-                smart_home_agent_tool_access_get(i);
-            n = snprintf(response->body + offset, sizeof(response->body) - offset,
-                         "%s{\"id\":\"%s\",\"label\":\"%s\"}",
-                         i ? "," : "", item->name, item->label);
-            if (n < 0 || (size_t)n >= sizeof(response->body) - offset) {
-                return response_error(response, 500, "response_too_large");
-            }
-            offset += (size_t)n;
+        tool_catalog_writer_t writer = {
+            .response = response,
+            .offset = 0u,
+            .count = 0u,
+        };
+        int ret = append_catalog_text(&writer, "{\"tools\":[");
+
+        if (ret == AGENT_OK) {
+            ret = smart_home_agent_app_enumerate_tools(app,
+                                                        append_catalog_tool,
+                                                        &writer);
         }
-        snprintf(response->body + offset, sizeof(response->body) - offset, "]}");
+        if (ret == AGENT_OK) {
+            ret = append_catalog_text(&writer, "]}");
+        }
+        if (ret != AGENT_OK) {
+            return response_error(response, 500, "response_too_large");
+        }
         return AGENT_OK;
     }
     n = snprintf(response->body, sizeof(response->body), "{\"skills\":[");

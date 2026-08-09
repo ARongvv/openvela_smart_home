@@ -2,7 +2,7 @@
 
 #include "../agent/smart_home_agent.h"
 
-#define SMART_HOME_GATEWAY_RESPONSE_SIZE 4096
+#define SMART_HOME_GATEWAY_RESPONSE_SIZE 16384
 
 typedef struct {
     const char *method;

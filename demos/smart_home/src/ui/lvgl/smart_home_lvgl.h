@@ -117,8 +117,8 @@ typedef struct {
     lv_obj_t *settings_keyboard;
     lv_obj_t *settings_model_api_body;
     lv_obj_t *settings_model_api_toggle;
-    lv_obj_t *settings_tool_access_body;
-    lv_obj_t *settings_tool_access_toggle;
+    lv_obj_t *settings_tool_directory_body;
+    lv_obj_t *settings_tool_directory_toggle;
     lv_obj_t *settings_system_status_body;
     lv_obj_t *settings_system_status_toggle;
     lv_obj_t *settings_backend_dd;
@@ -131,8 +131,6 @@ typedef struct {
     lv_obj_t *settings_max_tokens_input;
     lv_obj_t *settings_status_label;
     lv_obj_t *settings_mcp_discover_btn;
-    lv_obj_t *settings_tool_switches[SMART_HOME_TOOL_ACCESS_MAX];
-
     /* Device state (shared, NOT owned) */
     smart_home_state_t *device_state;
 

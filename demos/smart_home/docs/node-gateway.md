@@ -226,8 +226,8 @@ Node 断线或同 ID 重连时，gateway 按 `connection_gen` 标记旧工具离
 
 ### 7.1 验证手段仅 console
 
-- Tool Access 列表是静态 9 项（`SMART_HOME_TOOL_ACCESS_MAX 9`），LVGL Settings
-  页看不到、也控制不了动态注册的 `node_*` 工具；
+- LVGL Settings 的 Tool Directory 是 registry 的只读动态列表；进入 Settings 时会
+  刷新当前 local、`node_*` 与 `mcp_*` 工具，不提供启停开关；
 - LVGL 无 Node 在线状态展示；
 - 联调验证请使用带参 console 模式（`smart_home "…"`）和 syslog。
 

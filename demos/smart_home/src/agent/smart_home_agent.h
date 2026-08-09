@@ -3,7 +3,6 @@
 #include "../device/smart_home_device_service.h"
 #include "../net/smart_home_network.h"
 #include "../skills/smart_home_skill_loader.h"
-#include "smart_home_tool_metadata.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -78,15 +77,6 @@ typedef struct smart_home_agent_app {
 #endif
 } smart_home_agent_app_t;
 
-#define SMART_HOME_TOOL_ACCESS_MAX 9
-
-typedef struct {
-    const char *name;
-    const char *label;
-    smart_home_tool_category_t category;
-    int default_enabled;
-} smart_home_tool_access_item_t;
-
 int smart_home_agent_app_init(smart_home_agent_app_t *app);
 void smart_home_agent_app_deinit(smart_home_agent_app_t *app);
 void smart_home_agent_app_set_network_status(
@@ -99,12 +89,8 @@ int smart_home_agent_run(smart_home_agent_app_t *app,
                          const char *input,
                          char *output,
                          size_t output_size);
-size_t smart_home_agent_tool_access_count(void);
-const smart_home_tool_access_item_t *smart_home_agent_tool_access_get(
-    size_t index);
-int smart_home_agent_app_set_tool_enabled(smart_home_agent_app_t *app,
-                                          const char *tool_name,
-                                          int enabled);
-int smart_home_agent_app_is_tool_enabled(const smart_home_agent_app_t *app,
-                                         const char *tool_name,
-                                         int *enabled);
+/** 遍历当前 agent registry；回调内不得修改 agent 或保存字符串指针。 */
+int smart_home_agent_app_enumerate_tools(
+    const smart_home_agent_app_t *app,
+    agent_tool_enumerate_fn callback,
+    void *user_data);

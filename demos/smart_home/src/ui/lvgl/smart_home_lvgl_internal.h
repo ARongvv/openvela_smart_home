@@ -89,6 +89,7 @@ lv_obj_t *smart_home_lvgl_build_nav_bar(lv_obj_t *screen,
 void smart_home_lvgl_build_panel_screen(smart_home_lvgl_t *ui);
 void smart_home_lvgl_build_chat_screen(smart_home_lvgl_t *ui);
 void smart_home_lvgl_build_settings_screen(smart_home_lvgl_t *ui);
+void smart_home_lvgl_refresh_tool_directory(smart_home_lvgl_t *ui);
 void smart_home_lvgl_settings_deinit(void);
 
 void smart_home_lvgl_chat_send_text(smart_home_lvgl_t *ui, const char *text);

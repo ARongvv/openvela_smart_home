@@ -38,6 +38,9 @@ static void nav_btn_click(lv_event_t *event)
 
     anim = (tab > ui->active_tab) ? LV_SCR_LOAD_ANIM_MOVE_LEFT :
                                     LV_SCR_LOAD_ANIM_MOVE_RIGHT;
+    if (tab == SMART_HOME_TAB_SETTINGS) {
+        smart_home_lvgl_refresh_tool_directory(ui);
+    }
     ui->active_tab = tab;
     lv_scr_load_anim(screens[tab], anim, 220, 0, false);
 }
