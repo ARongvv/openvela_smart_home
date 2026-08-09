@@ -5,6 +5,7 @@
 #endif
 
 #include "smart_home_node_gateway.h"
+#include "../smart_home_memory.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -13,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <semaphore.h>
+#include <stdint.h>
 #include <syslog.h>
 
 #include "cagent_addons/cjson_compat.h"
@@ -40,6 +42,10 @@ struct smart_home_node_gateway {
     bool worker_started;
     bool stopping;
 };
+
+static uint8_t
+g_node_gateway_worker_stack[CONFIG_SMART_HOME_NODE_GATEWAY_WORKER_STACKSIZE]
+    SMART_HOME_SRAM_DATA;
 
 static void secure_clear(void *buffer, size_t size)
 {
@@ -247,8 +253,8 @@ static int start_worker(smart_home_node_gateway_t *gateway)
         return CADDONS_ERR_INTERNAL;
     }
 #ifdef __NuttX__
-    rc = pthread_attr_setstacksize(
-        &attributes, CONFIG_SMART_HOME_NODE_GATEWAY_WORKER_STACKSIZE);
+    rc = pthread_attr_setstack(&attributes, g_node_gateway_worker_stack,
+                               sizeof(g_node_gateway_worker_stack));
     if (rc != 0) {
         pthread_attr_destroy(&attributes);
         return CADDONS_ERR_INVALID;
