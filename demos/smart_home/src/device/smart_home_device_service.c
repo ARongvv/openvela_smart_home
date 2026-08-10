@@ -183,6 +183,23 @@ void smart_home_device_service_set_event_listener(
     pthread_mutex_unlock(&service->mutex);
 }
 
+int smart_home_device_service_set_scene_catalog(
+    smart_home_device_service_t *service,
+    const smart_home_scene_catalog_t *catalog)
+{
+    if (!service || !catalog || !service->mutex_initialized
+        || catalog->version != SMART_HOME_SCENE_CATALOG_VERSION
+        || catalog->scene_count == 0u
+        || catalog->scene_count > SMART_HOME_SCENE_CATALOG_MAX_SCENES) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    pthread_mutex_lock(&service->mutex);
+    service->scene_catalog = *catalog;
+    pthread_mutex_unlock(&service->mutex);
+    return AGENT_OK;
+}
+
 uint32_t smart_home_device_service_revision(smart_home_device_service_t *service)
 {
     uint32_t revision = 0u;
@@ -449,13 +466,56 @@ int smart_home_device_service_run_scene(smart_home_device_service_t *service,
                                         const char *scene)
 {
     char data[SMART_HOME_DEVICE_EVENT_DATA_SIZE];
-    int ret;
+    const smart_home_scene_t *matched = NULL;
+    size_t i;
 
-    if (!service || !service->mutex_initialized) {
+    if (!service || !scene || !scene[0] || !service->mutex_initialized) {
         return AGENT_ERROR_INVALID;
     }
     pthread_mutex_lock(&service->mutex);
-    ret = smart_home_device_run_scene(service->state, scene);
-    snprintf(data, sizeof(data), "{\"sceneId\":\"%s\"}", scene ? scene : "");
-    return commit_mutation(service, ret, "scene_progress", data);
+    if (service->scene_catalog.version != SMART_HOME_SCENE_CATALOG_VERSION) {
+        pthread_mutex_unlock(&service->mutex);
+        return AGENT_ERROR_NOTFOUND;
+    }
+    for (i = 0u; i < service->scene_catalog.scene_count; i++) {
+        if (strcmp(service->scene_catalog.scenes[i].id, scene) == 0) {
+            matched = &service->scene_catalog.scenes[i];
+            break;
+        }
+    }
+    if (!matched) {
+        pthread_mutex_unlock(&service->mutex);
+        return AGENT_ERROR_NOTFOUND;
+    }
+
+    /* Validate every target before changing state, so a scene is atomic. */
+    for (i = 0u; i < matched->action_count; i++) {
+        const smart_home_scene_action_t *action = &matched->actions[i];
+
+        if (!smart_home_device_find_first(service->state, action->room,
+                                          action->device_type)) {
+            pthread_mutex_unlock(&service->mutex);
+            return AGENT_ERROR_NOTFOUND;
+        }
+    }
+    for (i = 0u; i < matched->action_count; i++) {
+        const smart_home_scene_action_t *action = &matched->actions[i];
+        int ret;
+
+        if (action->device_type == SMART_HOME_DEVICE_LIGHT) {
+            ret = smart_home_device_set_light(service->state, action->room,
+                                               action->on, action->brightness);
+        } else {
+            ret = smart_home_device_set_ac(service->state, action->room,
+                                            action->on, action->ac_mode,
+                                            action->ac_fan_speed,
+                                            action->temperature);
+        }
+        if (ret != AGENT_OK) {
+            pthread_mutex_unlock(&service->mutex);
+            return ret;
+        }
+    }
+    snprintf(data, sizeof(data), "{\"sceneId\":\"%s\"}", scene);
+    return commit_mutation(service, AGENT_OK, "scene_progress", data);
 }

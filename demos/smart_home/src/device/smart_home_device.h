@@ -103,9 +103,6 @@ const char *smart_home_ac_fan_speed_name(int speed);
 int smart_home_ac_parse_mode(const char *name);
 int smart_home_ac_parse_fan_speed(const char *name);
 
-int smart_home_device_run_scene(smart_home_state_t *state,
-                                const char *scene);
-
 int smart_home_device_build_status_json(const smart_home_state_t *state,
                                         char *buffer,
                                         size_t buffer_size);

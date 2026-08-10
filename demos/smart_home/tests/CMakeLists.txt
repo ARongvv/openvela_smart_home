@@ -51,17 +51,20 @@ add_executable(test_device_service
     test_device_service.c
     ${SMART_HOME_SRC_DIR}/device/smart_home_device.c
     ${SMART_HOME_SRC_DIR}/device/smart_home_device_service.c
+    ${SMART_HOME_SRC_DIR}/skills/smart_home_scene_catalog.c
     ${CJSON_SRC}
 )
 
 target_compile_definitions(test_device_service PRIVATE
     FAR=
     _POSIX_C_SOURCE=200809L
+    SMART_HOME_SCENES_SKILL_PATH="${CMAKE_CURRENT_LIST_DIR}/../res/skills/smart_home_scenes.md"
 )
 
 target_include_directories(test_device_service PRIVATE
     ${SMART_HOME_SRC_DIR}/config
     ${SMART_HOME_SRC_DIR}/device
+    ${SMART_HOME_SRC_DIR}/skills
     ${CJSON_INC}
     ${CAGENT_INC}
 )

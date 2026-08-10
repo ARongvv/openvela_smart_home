@@ -15,6 +15,7 @@
 #include "smart_home_tool_metadata.h"
 #include "../smart_home_cpu_debug.h"
 #include <cagent/runtime_openvela.h>
+#include "../skills/smart_home_scene_catalog.h"
 #include "../skills/smart_home_skills.h"
 #include "../tools/smart_home_tools.h"
 #include "../ui/smart_home_ui.h"
@@ -137,6 +138,8 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
 {
     agent_model_openai_config_t model_config;
     agent_model_t *model;
+    const smart_home_loaded_skill_t *scene_skill;
+    smart_home_scene_catalog_t scene_catalog;
     int ret;
 
     if (!app) {
@@ -186,6 +189,27 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
     app->system_status.skills_loaded = app->skill_store.count;
     if (ret != AGENT_OK) {
         smart_home_status_error(app, "Skills", ret);
+        smart_home_agent_app_deinit(app);
+        return ret;
+    }
+
+    scene_skill = smart_home_skill_store_find(&app->skill_store,
+                                              "smart_home_scenes");
+    ret = smart_home_scene_catalog_load(
+        scene_skill ? scene_skill->context_text : NULL, &scene_catalog);
+    if (ret != AGENT_OK) {
+        app->system_status.skills_status = ret;
+        smart_home_status_error(app, "Scene catalog", ret);
+        smart_home_agent_app_deinit(app);
+        return ret;
+    }
+    ret = smart_home_device_service_set_scene_catalog(&app->device_service,
+                                                       &scene_catalog);
+    if (ret != AGENT_OK) {
+        app->system_status.tools_status = ret;
+        smart_home_status_error(app, "Scene service", ret);
+        smart_home_agent_app_deinit(app);
+        return ret;
     }
 
     ret = smart_home_tools_register(app->agent, &app->device_service);

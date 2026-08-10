@@ -476,54 +476,6 @@ int smart_home_device_set_environment(smart_home_state_t *state,
     return AGENT_OK;
 }
 
-int smart_home_device_run_scene(smart_home_state_t *state,
-                                const char *scene)
-{
-    if (!state || !scene) {
-        return AGENT_ERROR_INVALID;
-    }
-
-    if (strcmp(scene, "sleep") == 0) {
-        smart_home_device_set_light(state, "living_room", 0, 0);
-        smart_home_device_set_light(state, "bedroom", 1, 10);
-        smart_home_device_set_ac(state, "bedroom", 1, 0, 3, 26);
-        return AGENT_OK;
-    }
-
-    if (strcmp(scene, "movie") == 0) {
-        smart_home_device_set_light(state, "living_room", 1, 20);
-        smart_home_device_set_light(state, "bedroom", 0, 0);
-        smart_home_device_set_ac(state, "bedroom", 1, 0, 0, 24);
-        return AGENT_OK;
-    }
-
-    if (strcmp(scene, "away") == 0) {
-        int i;
-
-        for (i = 0; i < SMART_HOME_MAX_DEVICES; i++) {
-            smart_home_device_t *device = &state->devices[i];
-
-            if (!device->used) {
-                continue;
-            }
-            device->on = 0;
-            if (device->type == SMART_HOME_DEVICE_LIGHT) {
-                device->brightness = 0;
-            }
-        }
-        return AGENT_OK;
-    }
-
-    if (strcmp(scene, "home") == 0) {
-        smart_home_device_set_light(state, "living_room", 1, 65);
-        smart_home_device_set_light(state, "bedroom", 1, 35);
-        smart_home_device_set_ac(state, "bedroom", 1, 4, 3, 25);
-        return AGENT_OK;
-    }
-
-    return AGENT_ERROR_NOTFOUND;
-}
-
 static int append_text(char *buffer, size_t size, size_t *off, const char *text)
 {
     int n;

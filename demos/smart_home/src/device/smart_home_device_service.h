@@ -1,6 +1,7 @@
 #pragma once
 
 #include "smart_home_device.h"
+#include "../skills/smart_home_scene_catalog.h"
 
 #include <pthread.h>
 #include <stdint.h>
@@ -28,6 +29,7 @@ typedef struct {
     int mutex_initialized;
     uint32_t revision;
     uint32_t next_event_id;
+    smart_home_scene_catalog_t scene_catalog;
     smart_home_device_event_t events[SMART_HOME_DEVICE_EVENT_HISTORY];
     size_t event_count;
     size_t event_next;
@@ -43,6 +45,10 @@ void smart_home_device_service_set_event_listener(
     smart_home_device_service_t *service,
     smart_home_device_event_listener_t listener,
     void *user_data);
+
+int smart_home_device_service_set_scene_catalog(
+    smart_home_device_service_t *service,
+    const smart_home_scene_catalog_t *catalog);
 
 uint32_t smart_home_device_service_revision(smart_home_device_service_t *service);
 int smart_home_device_service_copy_state(smart_home_device_service_t *service,

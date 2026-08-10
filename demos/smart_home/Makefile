@@ -25,6 +25,7 @@ ifneq ($(CONFIG_SMART_HOME_DEMO),)
   CSRCS     += src/net/smart_home_network.c
   CSRCS     += src/net/smart_home_wifi.c
   CSRCS     += src/skills/smart_home_skill_loader.c
+  CSRCS     += src/skills/smart_home_scene_catalog.c
   CSRCS     += src/skills/smart_home_skills.c
   CSRCS     += src/tools/smart_home_tools.c
   CSRCS     += src/ui/smart_home_ui.c
