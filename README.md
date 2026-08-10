@@ -6,7 +6,7 @@
 
 SmartHome AI Agent 是一个运行于 OpenVela/NuttX 的端侧智能家居项目。它以纯 C 的 cAGENT 为推理编排内核，将自然语言输入转换为经过策略校验的本地、Node 或 MCP 工具调用，并在 QEMU Goldfish 模拟器和 ESP32-S3-BOX-3 真机上验证。
 
-本 README 是面向评审与开发者的技术说明书；构建、烧录、模拟器、真机、Node、MCP 与 App 的逐步操作请见 [决赛增量文档](决赛增量文档.md)。密钥不纳入仓库，也不应写入源码或提交记录。
+本 README 是面向评审与开发者的技术说明书；可直接下载排版版 [技术文档 PDF](docs/SmartHome_AI_Agent_技术文档.pdf)。构建、烧录、模拟器、真机、Node、MCP 与 App 的逐步操作请见 [决赛增量文档](决赛增量文档.md)。密钥不纳入仓库，也不应写入源码或提交记录。
 
 ## 1. 项目目标与已实现范围
 
