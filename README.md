@@ -1,594 +1,315 @@
-# SmartHome AI Agent — 基于 openvela 智能体的智能家居控制系统
+# SmartHome AI Agent：面向 OpenVela 的端侧智能家居智能体
 
 <p align="center">
-  <img src="logs/演示.gif" alt="SmartHome AI Agent 演示" width="720">
+  <img src="logs/演示视频/演示.gif" alt="SmartHome AI Agent 演示" width="720">
 </p>
 
-## 一、作品简介
+SmartHome AI Agent 是一个运行于 OpenVela/NuttX 的端侧智能家居项目。它以纯 C 的 cAGENT 为推理编排内核，将自然语言输入转换为经过策略校验的本地、Node 或 MCP 工具调用，并在 QEMU Goldfish 模拟器和 ESP32-S3-BOX-3 真机上验证。
 
-SmartHome AI Agent 是一款运行在 openvela（NuttX RTOS 实时操作系统）上的 **AI 驱动智能家居控制器**。用户通过自然语言对话即可控制灯光、空调等家居设备，系统基于 cAGENT 框架实现 ReAct 推理循环，LLM 自主决定何时调用工具、查询设备状态，实现真正的智能决策。
+本 README 是面向评审与开发者的技术说明书；构建、烧录、模拟器、真机、Node、MCP 与 App 的逐步操作请见 [决赛增量文档](决赛增量文档.md)。密钥不纳入仓库，也不应写入源码或提交记录。
 
-**核心亮点：**
+## 1. 项目目标与已实现范围
 
-- **9 个 LLM 工具**：灯光控制、空调控制、设备状态查询、天气查询、场景执行、定时器管理、Skill 读取
-- **5 个领域技能**：设备控制策略、安全规则、场景定义、定时器策略、天气感知
-- **双模 UI**：Console 命令行 + LVGL 图形界面（设备面板 / AI 对话 / 设置三页面）
-- **多模型热切换**：运行时切换 DeepSeek、Kimi、通义千问、OpenAI 后端，无需重编译
-- **跨平台**：QEMU 模拟器 + ESP32-S3-BOX-3 真机，一次开发多端部署
-- **ESP32-S3-BOX-3 适配**：提供 ESP32-S3-BOX-3（与 ESP32-S3-BOX 不同）板级配置、触摸屏/LCD/LittleFS 资源部署和真机运行流程
+项目将“设备控制、智能体编排、远程能力接入、图形交互和移动端协同”拆分为可独立验证的层，目标是在资源受限 RTOS 上得到可解释、可裁剪、可演示的智能家居闭环。
 
-**初赛要求：**
+| 能力 | 当前实现 | 验证目标 |
+| --- | --- | --- |
+| 本地智能家居 | 9 个细粒度工具、场景、定时器、状态查询、5 个 Markdown Skill | 自然语言 → 工具 → 结果 → 回复 |
+| 多模型 | DeepSeek、MiMo、Qwen、OpenAI-compatible 与自定义后端 | 设置页切换、配置持久化、密钥状态显示 |
+| MCP | 设备直连 Streamable HTTP 的 tools-only 子集，手动发现与动态导入 | Caiyun 天气真实服务和主机 mock 服务 |
+| Node 协作 | WebSocket Node gateway、动态工具注册、节点工具路由 | 多个 `sensor_node` 接入并调用温度/风扇能力 |
+| UI 与移动端 | LVGL 面板/对话/设置页，App Bridge 的 HTTP 快照、控制、运行历史接口 | 模拟器与手机 App 联调 |
+| 真机 | ESP32-S3-BOX-3 的 LCD、触摸、Wi-Fi、LittleFS、AHT30 室内环境工具 | 真实 Wi-Fi、TLS、传感器与本地控制验证 |
 
-| 初赛要求 | 本项目对应实现 | 位置 |
-|----------|----------------|------|
-| 至少 2 个智能家居自定义工具 | 已注册 9 个 LLM 工具，覆盖灯光、空调、状态查询、天气、场景、定时器和 Skill 读取 | `demos/smart_home/src/tools/` |
-| 自然语言控制闭环 | cAGENT ReAct 循环完成“用户意图 → 工具调用 → 工具结果 → 自然语言反馈” | `demos/smart_home/src/agent/` |
-| 系统可运行、功能完整 | 支持 QEMU goldfish-arm64 和 ESP32-S3-BOX-3 真机运行，提供 Console/LVGL 双交互入口 | `board/`、`demos/smart_home/src/ui/` |
-| 可复现运行说明 | README 提供环境准备、软链接、LLM/API Key、QEMU 和 BOX-3 构建运行步骤 | `README.md`、`demos/smart_home/docs/` |
-| 基本异常处理 | 覆盖网络、API 超时、工具失败、设备未找到、API Key 无效和内存不足等场景 | “5.4 异常处理” |
-| 开源合规 | 提供 LICENSE、NOTICE 和 THIRD-PARTY-NOTICES，说明自研代码与第三方软件/资源许可 | `LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES` |
-| 运行演示 | 提供演示 GIF、演示视频和 AI Coding 日志目录 | `logs/` |
+平台能力边界必须明确：Goldfish 是 Node gateway 的主要验证平台；ESP32-S3-BOX-3 当前以单核稳定基线为准，重点验证 Wi-Fi、TLS、MCP/App Bridge、LVGL 和 AHT30，不将多 Node gateway 宣称为该板的已完成能力。
 
-**已覆盖的复赛拓展项：**
+## 2. 总体架构
 
-| 复赛拓展项 | 完成情况 | 本项目对应实现 | 位置 |
-|------------|----------|----------------|------|
-| A. 技能文件编写 | 已完成 | 提供 5 个 Markdown Skill，覆盖设备控制、安全规则、场景定义、定时器策略和天气感知；应用可通过 `read_skill` 按需读取完整策略 | `demos/smart_home/res/skills/` |
-| D. 多 LLM 后端适配 | 已完成 | 支持 DeepSeek、Kimi、通义千问、OpenAI 和自定义 OpenAI-compatible 后端，可在 LVGL Settings 页面运行时切换 | `demos/smart_home/src/config/` |
-| F. UI 展示与交互 | 已完成 | 提供 LVGL 图形界面，包含设备面板、AI 对话、模型设置页面，并展示工具调用状态和设备状态 | `demos/smart_home/src/ui/lvgl/` |
-| G. 开发板适配 | 已完成 | 适配 ESP32-S3-BOX-3 真机，提供板级配置、LCD、GT911 触摸、Wi-Fi 和 LittleFS data 镜像部署流程 | `board/esp32s3-box-3/` |
-| E. 安全增强 | 部分覆盖 | 通过 Skill 和工具参数边界约束亮度、温度、设备操作路径；尚未扩展为通用命令黑白名单或文件权限测试集 | `demos/smart_home/res/skills/smart_home_safety.md` |
-
-### 关于 cAGENT
-
-cAGENT 是本项目内自研的轻量级 C Agent core，用于在 openvela/NuttX 等资源受限环境中实现 ReAct 推理循环。它的设计参考了 openvela `packages/ai_agent` 的端侧 Agent 架构、工具调用流程和部分 openvela 运行时经验，其中 openvela HTTPS runtime 的实现也参考了 `ai_agent/src/infra/vela_tls.c` 的 mbedTLS/NuttX 适配思路。
-
-开发 cAGENT 的初衷不是重新实现一个完整的 openvela AI Agent 产品，而是为 smart_home 提供一个更小、更聚焦、更容易裁剪和讲清楚的 Agent 核心：应用层只关心智能家居设备、场景、Skill 和 UI，模型协议、工具编排、上下文拼装、会话预算、HTTP/TLS runtime 等通用能力由 cAGENT 统一承接。
-
-与 openvela `packages/ai_agent` 相比，cAGENT 的边界更窄，也更适合本项目的比赛交付和嵌入式演示：
-
-| 对比项 | openvela `packages/ai_agent` | 本项目 `packages/cAGENT` |
-|--------|------------------------------|--------------------------|
-| 定位 | 完整 AI Agent 框架和应用能力包 | 面向嵌入式 demo 的轻量 Agent core |
-| 覆盖范围 | 多 LLM、多通道、35+ 内置工具、MCP、语音、视觉、多节点协作 | ReAct loop、工具注册、上下文、session、Skill、模型 provider、runtime 抽象 |
-| 接入方式 | CLI、飞书、微信、WebSocket、MQTT、Voice、Node、MCP Client 等通道内置 | 不绑定具体入口，Console/LVGL/业务工具由 smart_home 应用层接入 |
-| 工具体系 | 提供搜索、文件、Shell、相机、传感器、飞书、音乐、MCP 等通用工具 | 只提供工具注册和 JSON Schema 生成，9 个智能家居工具由 smart_home 注册 |
-| 资源策略 | 通过 Kconfig 关闭可选模块，适配更多通用设备形态 | 通过 Tiny/Default/ReAct profile 控制工具数、Skill 数、buffer 和单次运行限制 |
-| 项目关系 | openvela 中的通用 AI Agent 参考实现 | openvela_smarthome 实际使用的自研 Agent core，不作为第三方依赖列入 |
-
-cAGENT 当前已经实现的核心功能包括：
-
-- `agent_run_simple()` 和 ReAct 多步工具调用循环
-- OpenAI-compatible 模型 provider，以及 DeepSeek、Kimi、通义千问、OpenAI、自定义后端的接入基础
-- LLM tool 注册、参数描述和 JSON Schema 生成
-- session 管理、历史消息拼装和轮次级预算控制
-- context provider 和 Markdown Skill 注册，用于把设备状态、领域规则和安全策略注入 prompt
-- event callback，用于把 Agent 思考、工具调用、模型响应等过程反馈给 Console/LVGL UI
-- openvela/NuttX runtime 适配，包括日志、时间、锁、内存分配和可选 mbedTLS HTTPS 请求
-
-
-这样的拆分让 smart_home 可以把 Agent 能力作为独立基础设施复用：后续如果替换为其他嵌入式业务场景，只需要更换工具、Skill、context provider 和 UI，不需要重写模型调用和 ReAct 编排逻辑。
-
-### - **目前demo并没有实现对设备信息、模型配置等的持续化存储，希望在后续的比赛中进行优化。**
-### - **演示参考 logs/演示.gif 和 logs/演示视频.webm。**
----
-
-## 二、快速开始
-
-### 2.1 环境准备
-
-本仓库作为独立提交仓库使用，建议放在 openvela 工作区根目录下：
-
-```bash
-cd openvela
-git clone https://gitlink.org.cn/arongw/openvela_smarthome.git openvela_smarthome
-source build/envsetup.sh
+```text
+Console / LVGL / 手机 App
+          │
+          ├── App Bridge：HTTP 快照、控制命令、运行记录
+          ▼
+   smart_home 应用层
+          │  本地设备、场景、状态、持久化、策略、UI
+          ▼
+       cAGENT Core
+  ReAct / Session / Skill / Tool / Event / Model Provider
+      │                 │                    │
+      │                 │                    └─ OpenAI-compatible HTTP(S)
+      │                 ├─ 本地工具（group_id=0）
+      │                 ├─ Node 动态工具（group_id=1）
+      │                 └─ MCP 动态工具（group_id=2）
+      ▼
+OpenVela runtime / cagent_addons / board adapter
+      │                   │
+      ├─ TCP + TLS ── LLM、标准 MCP Server
+      └─ WebSocket ─ Node gateway ─ sensor_node / 风扇节点
 ```
 
-其中 `openvela` 表示本机 openvela 源码根目录，例如 `~/openvela`。
-请保持克隆后的目录名为 `openvela_smarthome`，后续软链接命令会按这个目录名引用
-应用、cAGENT 和板级配置文件。
+架构的关键边界是：cAGENT 只定义运行时回调、模型和工具抽象，不依赖 LVGL、Wi-Fi 驱动、MCP SDK 或具体板级头文件；网络、板级资源与业务状态由应用或 adapter 承担。这使 Goldfish 与 BOX-3 能共享 Agent 和业务层，同时按平台选择不同的资源与传输实现。
 
-拉取后将本仓库软链接到 openvela 标准构建位置：
+相关代码入口：
+
+| 层 | 主要目录 | 职责 |
+| --- | --- | --- |
+| Agent Core | `packages/cAGENT/` | ReAct、工具注册、Schema、Session、Skill、模型与 runtime 接口 |
+| 应用编排 | `demos/smart_home/src/app/`、`src/agent/` | 启动、工具装配、策略、事件、Console/LVGL 工作流 |
+| 设备与配置 | `demos/smart_home/src/device/`、`src/config/` | 本地设备状态、JSON 配置、密钥只读加载、持久化 |
+| 扩展接入 | `demos/smart_home/src/addons/`、`packages/cAGENT/addons/` | Node gateway、MCP bridge、远程工具 catalog |
+| UI 与手机接口 | `demos/smart_home/src/ui/`、`src/bridge/` | LVGL 页面、App Bridge HTTP API |
+| 板级实现 | `board/esp32s3-box-3/` | LCD/触摸/Wi-Fi/LittleFS、AHT30 与资源配置 |
+
+完整调用关系见 [代码架构说明](demos/smart_home/docs/code-architecture.md)。
+
+## 3. 算法与模型详细设计
+
+### 3.1 ReAct 工具调用循环
+
+cAGENT 将一次请求处理为可观察的有限轮推理循环，而不是让应用层手写特定模型的 function-call 状态机。其逻辑如下：
+
+```text
+输入：用户消息、会话历史、动态设备上下文、可用工具、Skill 摘要
+  │
+  ├─ 组装 system prompt 与 OpenAI-compatible tools schema
+  └─ iteration = 1 .. max_iterations
+       │
+       ├─ 调用模型 provider
+       ├─ 若得到最终文本：结束并返回
+       ├─ 解析 tool_call，验证名称、JSON 参数和容量限制
+       ├─ tool_guard / 应用 policy 校验
+       ├─ 执行本地工具，或等待 Node/MCP 的有界远程调用
+       ├─ 将工具结果写入 messages
+       └─ 继续下一轮，直至成功、超时、轮数或上下文预算耗尽
+```
+
+模型请求、响应、工具调用、工具结果、异常和完成事件会通过 `agent_event` 回调传给 Console、LVGL 与 App Bridge 的时间线。因此演示不仅给出最终回答，也能显示“为何调用了某个工具”。若模型返回 `AGENT_OK` 但文本为空，应用层会给出“检查设置 → 工具访问”的兜底提示，避免把禁用工具误表现成成功。
+
+### 3.2 模型 provider 与配置选择
+
+所有云模型走 OpenAI-compatible Chat Completions 适配层，差异由运行时配置描述，而不是在 UI 中散落硬编码分支：
+
+```text
+backends.json（端点、模型、兼容参数）
+             + settings.json.active_backend_id（当前选择）
+             + secrets.json.model_api_keys（仅设备数据分区）
+             ↓
+smart_home_llm_backend_load()
+             ↓
+cAGENT OpenAI-compatible provider
+             ↓
+agent_runtime_t.http_post → OpenVela TCP/TLS runtime
+```
+
+`backends.json` 提供 DeepSeek、MiMo（`mimo-v2.5`）、Qwen、OpenAI 和 Custom 的预设；`settings.json` 保存当前后端；`secrets.json` 仅从 `/data/smart_home/` 读取，源码中没有默认 API Key。设置页的“可用/未配置”状态来自 secrets loader，而不是暴露密钥内容。
+
+### 3.3 上下文、Skill 与工具元数据
+
+设备当前状态由 context provider 注入，以减少模型先查询再控制的无效轮次。5 个 Markdown Skill 分别承载设备控制、安全边界、场景、定时器和天气策略；较长规则可由 `read_skill` 按需读取，以降低常驻 prompt 体积。
+
+工具元数据按三类正交属性表达，避免仅靠命名前缀判断：
+
+| 属性 | 语义 | 用途 |
+| --- | --- | --- |
+| `group_id` | 生命周期/来源：本地 `0`、Node `1`、MCP `2` | 动态注册、来源分流、UI 与审计 |
+| `category_id` | 业务展示分类 | 设备面板、设置页分组 |
+| `flags` | Core 通用风险性质 | read-only、控制类等安全策略 |
+
+本地工具保持细粒度，例如 `set_light`、`set_ac`、`run_scene`，而不合并成一个参数庞大的“万能控制工具”。这样可提高函数调用参数正确率、保留逐工具开关与策略粒度，也便于在日志中审查控制链。
+
+## 4. Node 与 MCP 的远程能力设计
+
+### 4.1 Node：低开销局域网协作
+
+Node gateway 监听 `0.0.0.0:18790`，使用与 OpenClaw 兼容的 WebSocket over TCP：HTTP Upgrade、masked client frame、ping/pong 与 token 校验均保留，但实现收敛为嵌入式所需的有限缓冲和 Kconfig 上限。节点上线后上报 ID、命令及 schema，Hub 将其导入为 `node_<node_id>_<command>` 工具。
+
+```text
+sensor_node ─ WebSocket Upgrade + token ─► smart_home gateway
+sensor_node ─ announce(command/schema) ──► remote catalog
+catalog mutation ─────────────────────────► cAGENT 动态工具列表
+LLM ─ tool_call(node_xxx) ───────────────► gateway invoke
+gateway ─ invoke/result ─────────────────► sensor_node
+```
+
+工具身份使用 `route_id / source_name / public_name / connection_gen`，防止清洗重名和旧连接迟到事件误删新工具。网络线程只维护 catalog；真正的注册、注销和 UI 可见列表更新由串行 mutation 路径执行，避免并发修改 cAGENT 工具表。
+
+`sensor_node` 还可在 announce 中给出设备描述（设备类型、能力、属性与状态），使 Hub 在后续版本能够创建温度、风扇、灯光等设备卡片，而不仅把节点视为一组命令。协议演进与测试步骤见 [Node gateway 文档](demos/smart_home/docs/node-gateway.md)。
+
+### 4.2 MCP：端侧直连的受控子集
+
+MCP 采用标准 Streamable HTTP 的 tools-only 使用方式：设备依次发送 `initialize`、`notifications/initialized`、`tools/list`，将可用工具映射进 MCP catalog；手动点击 **Discover MCP** 或调用 probe 执行发现，避免启动阶段 DNS/TLS/HTTP 阻塞 LVGL。
+
+```text
+Discover MCP
+  └─ MCP worker（独立栈、总 deadline）
+       ├─ POST initialize
+       ├─ POST notifications/initialized
+       ├─ POST tools/list
+       └─ mutation drain → mcp_<route_id> 工具注册
+
+LLM tool_call → tools/call → HTTP(S) response → Agent 下一轮
+```
+
+当前真实联调目标为 `https://mcp-weather.caiyunapp.com/mcp`，密钥以 `X-Caiyun-API-Key` 从设备 secrets 注入；也提供主机 mock server，验证协议和 catalog 而不依赖公网。实现不承担 SSE、OAuth、完整资源/提示词能力；这些是本项目明确的 MVP 边界，而非“完整 MCP 客户端”的宣称。详见 [MCP 客户端文档](demos/smart_home/docs/mcp-client.md)。
+
+远程 I/O 必须在 addon 内自行使用 monotonic deadline；cAGENT 的 `timeout_ms` 对阻塞回调仅能事后统计，不能抢占 socket 读写。
+
+## 5. 性能、资源与可靠性分析
+
+### 5.1 代码体积：可复核的静态快照
+
+下表来自 AArch64、`-O3`、预链接对象文件的统计，用于比较 cAGENT 自身模块，不等同于最终固件 ELF 增量：
+
+| 组件 | Flash 类代码/只读数据 | 静态 RAM | 说明 |
+| --- | ---: | ---: | --- |
+| Core（ReAct、session、skill、tool、runtime） | 36.3 KiB | 0 B | 可移植核心 |
+| 模型抽象与 JSON | 1.6 KiB | 640 B | provider 公共层 |
+| OpenAI-compatible provider | 9.9 KiB | 0 B | Chat Completions/工具调用适配 |
+| OpenVela HTTP/TLS wrapper | 13.3 KiB | 48 B | 网络 runtime 封装 |
+| **上述完整对象集合** | **62.7 KiB** | **688 B** | 预链接静态快照 |
+
+该数字不包含 mbedTLS、cJSON、NuttX socket、`cagent_addons`、LVGL、字体、业务工具及链接器对齐/裁剪影响。正式版本应同时保存 `size`、map、配置文件和运行期堆统计，不能仅用对象文件数字声称“完整系统占用”。统计方法与边界见 [决赛重点文档](docs/决赛重点文档.md)。
+
+### 5.2 运行期内存与线程策略
+
+| 项目 | Goldfish | ESP32-S3-BOX-3 | 设计含义 |
+| --- | --- | --- | --- |
+| LLM request/response | 应用分配并可观测 | 优先置于 PSRAM bulk pool | 避免 TLS 与 UI 争用内部 SRAM |
+| 最小模型缓冲 | 请求 12 KiB、响应 8 KiB | 相同接口，按 PSRAM 策略分配 | 覆盖常规 OpenAI-compatible payload |
+| 工具输出上限 | 3 KiB（`CONFIG_CAGENT_TOOL_OUTPUT_MAX_SIZE`） | 相同 | 允许 Skill/远程工具返回可用结果，仍有上限 |
+| App/历史帧 | 常规堆 | PSRAM | 保护 Wi-Fi、TLS、驱动的内部 SRAM |
+| 远程工作线程 | Node/MCP 独立工作线程 | 以单核稳定基线按需启用 | DNS/TLS 不占用 LVGL 主循环 |
+
+BOX-3 将模型缓冲、App Bridge 帧和历史快照放入 PSRAM，网络与 TLS 所需的短生命周期对象保留在内部 SRAM。这样做的原因不是“PSRAM 越多越好”：Wi-Fi DMA、驱动和部分实时路径对内存属性敏感，盲目迁移 TLS/网络对象反而会增加故障面。具体放置策略见 [ESP32-S3 内存分析](demos/smart_home/docs/esp32s3-memory-placement.md)。
+
+### 5.3 延迟、容量和观察方法
+
+端到端延迟由 DNS、TCP/TLS、云模型首包、模型推理、工具 I/O 与第二轮模型总结共同构成，不能用单一“响应毫秒数”概括。Console 的成功日志中已观测到约 2.7 秒的单轮云模型响应，但它只是某网络与模型状态下的样本，**不是性能基准**。
+
+建议以如下指标形成可比较的测试记录：
+
+- `agent_event`：每轮 `MODEL_REQ/MODEL_RESP/TOOL_CALL/TOOL_RES` 的时间线；
+- `runtime_openvela` 阶段日志：DNS、TCP、TLS、HTTP 状态，定位 `-6` timeout 和 `-10` network；
+- `agent_stats` 与堆日志：arena 峰值、最大空闲块、PSRAM pool 余量；
+- Node/MCP：工具数、catalog mutation 数、连接代数、远程 deadline 命中率；
+- 真机：连续对话、MCP 发现、App 请求并发时的内存峰值与失败恢复。
+
+尚未完成“LVGL + App Bridge + MCP + 多 Node + 云模型”的长时间压力测试，因此 README 不把并发稳定性标记为已验证结论。
+
+### 5.4 可靠性优化经验
+
+- MCP discovery 改为手动触发，并提供 `mcp_probe`，将协议排障与 LVGL 生命周期隔离。
+- `tls_probe` 可独立验证 DNS/TCP/TLS，不将云端失败误判为模型或 UI 故障。
+- Wi-Fi 初始化先检测已有 IP 和 DNS；已在线时不重复关联/DHCP，减少 Console 与 LVGL 两种入口的网络扰动。
+- Node/MCP 的动态工具更新以 catalog + mutation queue 串行化；UI 查询读取应用侧 catalog，避免直接遍历正在变更的核心表。
+- 工具禁用由应用 policy 处理，保留工具 schema 的稳定性，并在对话无文本时提供可操作的提示。
+
+## 6. 代码注释、接口与安全规范
+
+### 6.1 注释规范
+
+1. 公共头文件必须说明所有权、线程归属、缓冲区容量、单位、返回值和错误码；例如 transport 的 payload 仅在回调期间有效，跨线程必须复制。
+2. 并发代码必须在锁、worker、catalog mutation、connection generation 旁解释“谁写、谁读、何时释放”，而不是只描述语句本身。
+3. 网络、TLS、MCP 与 Node 的超时应注明使用 monotonic deadline 的位置与剩余时间传递方式。
+4. 驱动、协议和可上游代码遵循 NuttX/OpenVela 周边英文注释风格；应用业务层可使用简洁中文注释，但函数名、错误码与结构字段保持英文一致性。
+5. 不为显而易见的赋值写注释；优先解释边界、原因、硬件约束、失败恢复和兼容性取舍。
+6. 文档与注释不得记录真实 API Key、Wi-Fi 密码、App Token、设备序列号或内部地址。
+
+### 6.2 接口使用约束
+
+- `agent_register_tool()`：动态工具需填完整元数据，包括 `group_id/category_id/flags`；`agent_register_tool_simple()` 不适用于需要分组的远程工具。
+- 只读自省接口用于 UI/策略读取工具名称、schema 和元数据；不允许 UI 直接修改 core 内部工具表。
+- 应用 policy callback 是最终执行闸门，设置页开关迁移为 policy deny，而不是在模型请求过程中临时删除 Schema。
+- 任何外部 JSON 均需限制长度、验证 UTF-8/JSON 与参数范围；远程 public name 超长或清洗冲突时拒绝，不截断成潜在同名工具。
+
+## 7. 应用案例与落地验证
+
+| 场景 | 用户操作 | 调用链 | 已验证环境 |
+| --- | --- | --- | --- |
+| 本地灯光控制 | “打开客厅灯，亮度 35%” | LLM → `set_light` → 本地设备状态 → 自然语言确认 | Goldfish、BOX-3 Console |
+| 场景控制 | “我要睡觉了” | LLM → `run_scene` → 多设备状态更新 | Goldfish |
+| MCP 天气 | “今天会下雨吗？” | LLM → `mcp_*` 天气工具 → Caiyun MCP → 总结 | Goldfish；BOX-3 可用 `mcp_probe` 验证网络链 |
+| 多节点协作 | 查询温度或调节远程风扇 | LLM → `node_living_*` → WebSocket gateway → `sensor_node` | 双 Goldfish 模拟器 |
+| 移动端面板 | 查看状态、手动控制、查看时间线 | Flutter App → App Bridge HTTP → snapshot/command/history | Goldfish App Bridge |
+| 真机环境感知 | “查看室内温湿度” | LLM → `get_indoor_environment` → `/dev/aht0` AHT30 | ESP32-S3-BOX-3 + SENSOR-01 |
+
+图形效果、MCP/Node 工具导入和真机日志位于 [logs](logs/)；各案例的精确命令、预期输出和失败排查位于 [决赛增量文档](决赛增量文档.md)。
+
+## 8. 优化迭代过程
+
+| 阶段 | 发现的问题 | 优化措施 | 结果与取舍 |
+| --- | --- | --- | --- |
+| 本地 Agent | 业务层承担模型协议和循环，难以复用 | 提取 cAGENT 的 provider/runtime/tool/skill/ReAct 层 | 应用只管理设备与 UI |
+| 工具设计 | 聚合型工具参数复杂、难以禁用和审计 | 保留细粒度本地工具，增加 group/category/flags | 调用与安全粒度更清晰，消耗有限工具槽位 |
+| 模型配置 | 切换模型需要改源码，Key 有泄露风险 | `backends.json + settings.json + secrets.json` | 运行时切换和持久化；密钥仅在设备数据区 |
+| MCP 启动 | DNS/TLS/tools/list 影响 UI 启动 | 手动 discovery、独立 worker、`mcp_probe` | 启动可预测；发现需用户触发 |
+| 远程工具并发 | 网络线程直接改注册表存在竞态 | catalog/mutation queue/connection generation | 动态上下线可追踪，代码复杂度上升 |
+| BOX-3 资源 | UI、TLS、模型缓冲竞争内存 | PSRAM bulk pool、独立 probe、阶段日志 | 定位性提升；仍需长期并发压测 |
+| 真机能力 | 仅有虚拟设备不足以展示落地 | AHT30 板级驱动、`box3_sensor_test`、室内环境工具 | 获得可测硬件闭环 |
+
+## 9. 创新点说明
+
+1. **面向 RTOS 的可裁剪 Agent 内核**：以 runtime 回调隔离模型、TLS、板级与 UI，使同一 ReAct/工具核心可在模拟器和真机复用。
+2. **远程能力作为动态工具导入**：Node 与 MCP 不是业务代码分支，而是共享 catalog、身份和 policy 的工具来源，LLM 可在同一 schema 中选择本地或远程能力。
+3. **资源感知的协议分层**：Node 保持 WebSocket 兼容而轻实现；MCP 直连聚焦最小可用 tools 子集，将完整协议复杂度与固件资源约束显式区分。
+4. **可观察、可恢复的端侧链路**：Agent 事件时间线、DNS/TCP/TLS 阶段日志、独立 TLS/MCP probe 与 mutation 统计形成从云端到工具的定位链。
+5. **从虚拟到真实设备的连续验证**：Goldfish 承担多节点和 App 快速迭代，BOX-3 承担 Wi-Fi、触屏、LittleFS 与 AHT30 硬件闭环，避免以模拟结果替代真机结论。
+
+## 10. 快速验证
+
+### 10.1 接入 OpenVela 工作区
 
 ```bash
-cd openvela
-
-# 应用和 cAGENT
+cd <openvela-root>
 mkdir -p packages/demos
 ln -sfnT ../../openvela_smarthome/demos/smart_home packages/demos/smart_home
 ln -sfnT ../openvela_smarthome/packages/cAGENT packages/cAGENT
-
-# Goldfish 模拟器 defconfig
-mkdir -p vendor/openvela/boards/vela/configs/goldfish-smart_home
-ln -sfn "$(pwd)/openvela_smarthome/board/goldfish-arm64/configs/smart_home/defconfig" \
-  vendor/openvela/boards/vela/configs/goldfish-smart_home/defconfig
-
-# ESP32-S3-BOX-3 defconfig
-mkdir -p vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home
-ln -sfn "$(pwd)/openvela_smarthome/board/esp32s3-box-3/configs/smart_home/defconfig" \
-  vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/defconfig
 ```
 
-如果目标路径已经是普通目录或普通文件，请先确认里面没有本地改动，再手动备份或移走；上面的 `ln -sfnT` 适合目标不存在或已经是软链接的情况。
+不要把 `res/config/secrets.json` 复制到源码或提交。应从示例生成本地文件，再通过 LittleFS 镜像或 ADB 放入 `/data/smart_home/`。
 
-openvela 工作区中 `apps/packages` 通常是指向 `../packages` 的软链接，因此
-`apps/packages/demos/smart_home` 和 `packages/demos/smart_home` 最终等价。本文档统一使用
-`packages/demos/smart_home`，更贴近 Kconfig 实际 source 的路径。
-
-软链接验证：
+### 10.2 Goldfish 最小闭环
 
 ```bash
-readlink -f packages/demos/smart_home
-readlink -f packages/cAGENT
-readlink -f vendor/openvela/boards/vela/configs/goldfish-smart_home/defconfig
-readlink -f vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/defconfig
-```
-
-本仓库包含：
-
-- `demos/smart_home/`：smart_home demo 应用、资源和详细构建文档
-- `packages/cAGENT/`：C 语言 Agent 框架
-- `board/`：Goldfish 和 ESP32-S3-BOX-3 的参考板级配置
-- `scripts/`：数据分区镜像、字体子集和 ESP32-S3 兼容性辅助脚本
-
-构建命令需要在 openvela 工作区根目录执行。完成上述软链接后，可直接按下方命令构建；更完整的双平台说明见 `demos/smart_home/docs/dual-platform-guide.md`。
-
-#### 编译前：关闭无关模块
-
-Goldfish 模拟器的 defconfig 默认开启了 `CONFIG_FEATURE_FRAMEWORK` 和 `CONFIG_QUICKAPP`，
-这两个模块依赖 quickapp 头文件和 `CONFIG_HAP_APP_PATH` 宏，而 smart_home 不使用它们，会导致编译报错：
-
-```
-fetch_impl.cpp:33:10: fatal error: quickapp_inspector.h: No such file or directory
-audio_impl.c:816:17: error: 'CONFIG_HAP_APP_PATH' undeclared
-```
-
-仓库中的 defconfig 已将其改为注释状态。如果你基于这个 defconfig 重新 `savedefconfig`，
-请注意不要重新启用这两个选项。手动修改方式如下：
-
-```bash
-# 打开 board/goldfish-arm64/configs/smart_home/defconfig，将：
-#   CONFIG_FEATURE_FRAMEWORK=y
-#   CONFIG_QUICKAPP=y
-# 改为：
-#   # CONFIG_FEATURE_FRAMEWORK is not set
-#   # CONFIG_QUICKAPP is not set
-```
-
-### 2.2 运行前配置
-
-#### API Key 配置
-
-修改 `demos/smart_home/src/config/smart_home_config.h`：
-
-```c
-#define SMART_HOME_DEMO_API_KEY  "sk-your-api-key-here"
-```
-
-或在 LVGL UI 的 Settings 页面运行时修改，支持 DeepSeek/Kimi/通义千问/OpenAI/自定义（注意目前仅测试了DeepSeek v4 flash）。首次联网调用模型前必须完成 API key 配置，不要把真实 key 提交到 Git。
-
-#### WiFi 配置
-
-Goldfish 模拟器使用 Ethernet `eth0`，不需要 WiFi 配置。ESP32-S3-BOX-3 真机需要在运行前完成 WiFi 配置：
-
-```bash
-echo '{"ssid":"你的WiFi名称","password":"你的WiFi密码"}' > /data/wapi.conf
-```
-
-或修改 Kconfig 默认值后重新构建：
-
-```text
-CONFIG_SMART_HOME_WIFI_SSID="你的WiFi名称"
-CONFIG_SMART_HOME_WIFI_PASSWORD="你的WiFi密码"
-```
-
-### 2.3 QEMU 模拟器运行（推荐先用此方式验证）
-
-```bash
-# 编译 goldfish-arm64 版本（Console UI）
-cd openvela
 source build/envsetup.sh
-./build.sh vendor/openvela/boards/vela/configs/goldfish-smart_home/ -j8
-
-# in-tree build 产物需要整理到 emulator.sh 期望的目录
-mkdir -p cmake_out/vela_goldfish-arm64-v8a-ap
-cp nuttx/.config cmake_out/vela_goldfish-arm64-v8a-ap/
-cp nuttx/vela_*.bin cmake_out/vela_goldfish-arm64-v8a-ap/
-ln -sf ../../nuttx/nuttx cmake_out/vela_goldfish-arm64-v8a-ap/nuttx
-
-# 启动模拟器并部署资源
-./emulator.sh cmake_out/vela_goldfish-arm64-v8a-ap
-# 或者指定宽高启动
-./emulator.sh cmake_out/vela_goldfish-arm64-v8a-ap \
-  -skin 800x480
-
-adb push packages/demos/smart_home/res /data/
-
-# 在 NSH 中运行
-nsh> ifup eth0
-nsh> renew eth0
-nsh> smart_home "打开客厅灯"        # 单次命令模式
-nsh> smart_home                     # LVGL UI 或 Console 交互模式
+./build.sh vendor/openvela/boards/vela/configs/goldfish-smart_home -j"$(nproc)"
+# 启动模拟器后，在 NSH 中
+ifup eth0
+renew eth0
+smart_home "打开客厅灯，亮度35%"
 ```
 
-### 2.4 ESP32-S3-BOX-3 真机部署
+Node 双模拟器、MCP mock/真实服务、App HTTP 调试和 ADB 多设备选择，请直接按 [决赛增量文档](决赛增量文档.md) 执行；该文档还包含 `mcp_probe`、`tls_probe` 和 `sensor_node` 的期望结果。
 
-#### 编译和烧录
+### 10.3 ESP32-S3-BOX-3
+
+BOX-3 使用 Make 构建与烧录流程：
+
 ```bash
-# 编译 BOX-3 版本（LVGL UI）
-cd openvela
-source build/envsetup.sh
-rm -f nuttx/.config
-./build.sh vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/ -j8
-
-# 烧录固件
-cd nuttx
-make flash ESPTOOL_PORT=/dev/ttyACM0 ESPTOOL_BAUD=921600
-cd ..
-
-# 制作并烧录数据分区（默认含子集字体、图标、技能和 MCP endpoint 配置）
-bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
-
-# 真机 MCP/Node 联调时显式加入 secrets.json
-WITH_SECRETS=1 bash openvela_smarthome/scripts/make_box3_littlefs_data_image.sh
-esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
-  write-flash 0xe00000 out/box3_littlefs_data/data_lfs.bin
-```
-#### 监视设备
-```bash
-# 监视命令
-picocom -b 115200 /dev/ttyACM0
+./build.sh vendor/espressif/boards/esp32s3/esp32s3-box-3/configs/smart_home/ -j"$(nproc)"
+make -C nuttx flash ESPTOOL_PORT=/dev/ttyACM0 ESPTOOL_BAUD=921600
 ```
 
-```
-# 在 NSH 中连接网络
-nsh> ifup wlan0
-nsh> wapi psk wlan0 88888888 3
-nsh> wapi essid wlan0 123 1
-nsh> renew wlan0
-```
----
+在 NSH 连接 Wi-Fi 后可运行 `tls_probe`、`mcp_probe`、`box3_sensor_test --once` 和 `smart_home`。LittleFS 配置镜像、AHT30 接线、故障定位与完整命令见 [BOX-3 指南](demos/smart_home/docs/esp32s3-box.md)。
 
-## 三、项目结构
+## 11. 已知限制与后续方向
 
-```
-openvela_smarthome/
-├── README.md                    # 本文档
-├── LICENSE                      # Apache License 2.0
-├── NOTICE                       # 版权声明
-├── THIRD-PARTY-NOTICES          # 第三方软件与资源许可声明
-├── .gitignore
-│
-├── demos/
-│   └── smart_home/              # ★ 主应用：智能家居 AI Agent
-│       ├── README.md            # demo 级说明、文档索引、构建运行流程
-│       ├── src/
-│       │   ├── app/             # 程序入口 (smart_home_main.c)
-│       │   ├── agent/           # AI Agent 封装 (cAGENT 集成)
-│       │   ├── config/          # 模型配置 & 多后端预设
-│       │   ├── device/          # 虚拟设备层 (灯光/空调/场景/环境)
-│       │   ├── tools/           # 9 个 LLM 工具实现
-│       │   ├── skills/          # 技能加载器 + 5 个技能文件
-│       │   ├── net/             # WiFi/网络状态管理
-│       │   ├── voice/           # 语音接口 (预留桩)
-│       │   └── ui/
-│       │       ├── smart_home_ui.c  # Console UI (REPL)
-│       │       └── lvgl/            # LVGL 图形 UI
-│       ├── res/
-│       │   ├── fonts/           # 可选字体资源
-│       │   ├── icons/           # 图标资源
-│       │   └── skills/          # 5 个技能 Markdown
-│       ├── docs/                # 双平台、BOX-3、UI、环境模拟、多模型等专题文档
-│       ├── Kconfig              # NuttX 配置入口
-│       ├── Makefile             # NuttX apps 构建规则
-│       ├── Make.defs            # NuttX apps 构建片段
-│       └── CMakeLists.txt       # CMake 构建规则
-│
-├── packages/
-│   └── cAGENT/                  # 自研 AI Agent 框架
-│       ├── README.md
-│       ├── include/             # 公共 API 头文件 (agent.h, cagent/*.h)
-│       ├── src/
-│       │   ├── core/            # Agent 核心：ReAct 循环、上下文构建
-│       │   ├── llm/             # LLM 适配：OpenAI 兼容协议、Mock 模型
-│       │   ├── memory/          # 会话与记忆管理
-│       │   ├── skills/          # 技能注册与注入
-│       │   ├── tools/           # 工具注册、JSON Schema、安全守卫
-│       │   └── runtime/         # 平台抽象 (NuttX/ESP-IDF/STM32)
-│       ├── docs/                # 架构、API、context budget、skill 设计等说明
-│       ├── Kconfig
-│       ├── Makefile / Make.defs
-│       └── CMakeLists.txt
-│
-├── board/
-│   ├── esp32s3-box-3/           # ESP32-S3-BOX-3 BSP
-│   │   ├── README.md
-│   │   ├── Kconfig
-│   │   ├── configs/smart_home/defconfig
-│   │   ├── include/             # board.h, board_memorymap.h
-│   │   ├── src/                 # LCD ILI9342C、触摸 GT911、SPI、音频
-│   │   └── scripts/
-│   └── goldfish-arm64/          # QEMU 模拟器配置
-│       └── configs/smart_home/defconfig
-│
-├── scripts/                     # 构建辅助脚本
-│   ├── fix_box3_mbedtls_*.sh    # ESP32 mbedTLS 兼容性修复
-│   ├── make_box3_littlefs_data_image.sh  # LittleFS 数据镜像
-│   ├── subset_font.sh           # 字体子集化
-│   └── readme.md                # 脚本使用说明
-│
-├── docs/
-│   ├── contest_problem.md       # 赛题说明
-│   └── deliverable_preliminary.md  # 初赛交付物详细文档
-│
-└── logs/                        # 开发日志与演示材料
-    ├── README.md                # AI Coding 日志导出/提交说明
-    ├── 演示.gif                 # 演示动图
-    └── 演示视频.webm            # 演示视频
-    # 真实开发日志按 logs/<github_login>/... 放置
-```
+- MCP 尚未覆盖 SSE、OAuth、资源和 prompts；复杂、有状态的 MCP Server 需要 sidecar 或后续 transport 扩展。
+- Node 设备描述协议已具备演进方向，但通用 Device Model 到动态 LVGL 卡片的完整映射仍在设计中。
+- 手机 App 当前以 HTTP 快照、命令与运行历史为主；事件推送、设备配网、账户体系和局域网发现未作为本期交付。
+- BOX-3 的多核 SMP 启动尚未成为稳定基线；项目以单核配置保证可复现的 UI/网络/传感器验证。
+- 语音识别、离线唤醒、完整真机多节点协同与长时并发压测是后续迭代项。
 
----
+## 12. 文档、许可证与证据
 
-## 四、系统架构
+| 主题 | 文档 |
+| --- | --- |
+| 复现总入口 | [决赛增量文档](决赛增量文档.md) |
+| cAGENT、工具和资源设计 | [决赛重点文档](docs/决赛重点文档.md) |
+| 应用调用关系 | [代码架构说明](demos/smart_home/docs/code-architecture.md) |
+| MCP/Node | [mcp-client.md](demos/smart_home/docs/mcp-client.md)、[node-gateway.md](demos/smart_home/docs/node-gateway.md) |
+| BOX-3 | [esp32s3-box.md](demos/smart_home/docs/esp32s3-box.md)、[内存放置分析](demos/smart_home/docs/esp32s3-memory-placement.md) |
+| App Bridge | [box3-gateway-integration.md](demos/smart_home/docs/box3-gateway-integration.md) |
+| 测试截图、视频与真机日志 | [logs/](logs/) |
 
-```
-┌──────────────────────────────────────────────────────┐
-│                    用户交互层                         │
-│  ┌─────────────┐  ┌─────────────────────────────────┐│
-│  │ Console UI  │  │         LVGL UI                 ││
-│  │  (REPL)     │  │  Panel │ Chat │ Settings        ││
-│  └──────┬──────┘  └────────┴────┬───────────────────┘│
-│         │                       │  (pthread + async) │
-├─────────┴───────────────────────┴────────────────────┤
-│                   AI Agent 层 (cAGENT)               │
-│  ┌──────────┐ ┌──────────┐ ┌────────────────────┐   │
-│  │ ReAct    │ │ Context  │ │ Event Callback     │   │
-│  │ Agent    │ │ Builder  │ │ System             │   │
-│  │ Loop     │ │          │ │                    │   │
-│  └──────────┘ └──────────┘ └────────────────────┘   │
-├──────────────────────────────────────────────────────┤
-│                  能力注册层                           │
-│  ┌────────────┐ ┌─────────────┐ ┌─────────────────┐ │
-│  │ 9 Tools    │ │ 5 Skills    │ │ Context Provider│ │
-│  │ 设备控制   │ │ 领域知识    │ │ 设备状态注入    │ │
-│  │ 天气查询   │ │ 安全策略    │ │ 环境传感器      │ │
-│  │ 场景执行   │ │ 场景定义    │ │                 │ │
-│  │ 定时器管理 │ │ 定时策略    │ │                 │ │
-│  └────────────┘ └─────────────┘ └─────────────────┘ │
-├──────────────────────────────────────────────────────┤
-│                   设备抽象层                         │
-│  Virtual Device Table (8 devices max)                │
-│  • 灯光: on/off + 亮度(0-100%)                       │
-│  • 空调: on/off + 模式 + 风速 + 温度(16-30°C)       │
-│  • 场景: sleep/movie/away/home                       │
-│  • 环境: 温度/湿度/光照 模拟传感器                   │
-├──────────────────────────────────────────────────────┤
-│                   基础设施层                         │
-│  WiFi(WPA2) │ TLS/HTTPS │ JSON解析 │ NuttX RTOS    │
-└──────────────────────────────────────────────────────┘
-```
-
----
-
-## 五、功能说明
-
-### 5.1 自定义工具（9 个，满足评分要求：至少 2 个）
-
-| 工具名 | 功能 | 参数 | 读写属性 |
-|--------|------|------|----------|
-| `get_home_status` | 查询全部设备和环境状态 | 无 | 只读 |
-| `get_weather` | 查询模拟天气数据 | `location` | 只读 |
-| `set_light` | 控制灯光开关和亮度 | `room`, `on`, `brightness` | 读写 |
-| `set_ac` | 控制空调模式/风速/温度 | `room`, `on`, `mode`, `temperature`, `fan_speed` | 读写 |
-| `run_scene` | 执行预设场景 | `scene` (sleep/movie/away/home) | 读写 |
-| `set_timer` | 创建定时器/提醒 | `delay_seconds`, `message`, `name` | 读写 |
-| `list_timers` | 列出活跃定时器 | 无 | 只读 |
-| `cancel_timer` | 取消定时器 | `id` | 读写 |
-| `read_skill` | 读取领域 Skill 完整策略 | `name` | 只读 |
-
-### 5.2 自然语言控制闭环（满足评分要求：意图→工具→反馈）
-
-完整链路示例：
-
-```
-用户输入: "我要睡觉了"
-    ↓ 意图理解
-Agent 推理: 用户想进入睡眠场景
-    ↓ 工具调用
-调用 run_scene(scene="sleep")
-    → 客厅灯关闭、卧室灯亮度10%、卧室空调26°C制冷
-    ↓ 结果反馈
-Agent 回复: "已为您开启睡眠模式：客厅灯已关闭，卧室灯调至10%，空调设为26°C制冷。"
-```
-
-更多示例：
-- "打开客厅灯" → `set_light(room="living_room", on=true, brightness=60)`
-- "现在室温多少度" → `get_home_status()` → 返回环境温度
-- "上海今天天气怎么样" → `get_weather(location="Shanghai")`
-- "5分钟后提醒我喝水" → `set_timer(delay_seconds=300, message="喝水")`
-
-### 5.3 领域技能（5 个 Markdown 文件）
-
-| 技能文件 | 功能 | 关键规则 |
-|----------|------|----------|
-| `smart_home_device_control.md` | 设备控制策略 | 亮度默认60%、温度>28°C建议制冷、光照<80lx建议开灯 |
-| `smart_home_safety.md` | 安全规则 | 必须通过工具操作、尊重参数边界(亮度0-100, 温度16-30°C) |
-| `smart_home_scenes.md` | 场景定义 | sleep/movie/away/home 四场景的设备预设 |
-| `smart_home_timer.md` | 定时器策略 | 定时器仅内存存储，重启后丢失 |
-| `smart_home_weather.md` | 天气策略 | 基于天气条件智能建议空调设置 |
-
-### 5.4 异常处理（满足评分要求）
-
-| 异常场景 | 处理方式 |
-|----------|----------|
-| WiFi 连接失败 | 自动重试 3 次，失败后继续运行（使用现有网络） |
-| API 超时 | 默认 30 秒超时，返回错误提示用户重试 |
-| 工具调用失败 | 返回 JSON 错误信息，Agent 据此回复用户 |
-| 设备未找到 | 返回 `AGENT_ERROR_NOTFOUND`，Agent 告知用户 |
-| 参数越界 | 自动 clamp（亮度0-100，温度16-30°C） |
-| API Key 无效 | 401 错误提示，可在 Settings 页面修改 |
-| 内存不足 | 返回 `AGENT_ERROR_NOMEM`，清理后退出 |
-
----
-
-## 六、多 LLM 后端支持
-
-| 后端 | API 地址 | 默认模型 |
-|------|----------|----------|
-| DeepSeek | api.deepseek.com/v1 | deepseek-v4-flash |
-| Kimi（月之暗面） | api.moonshot.cn/v1 | moonshot-v1-8k |
-| 通义千问 | dashscope.aliyuncs.com/compatible-mode/v1 | qwen-plus |
-| OpenAI | api.openai.com/v1 | gpt-4o-mini |
-| 自定义 | 用户指定 | 用户指定 |
-
-切换方式：LVGL UI Settings 页面下拉选择，或修改 `smart_home_config.h` 重编译。
-
----
-
-## 七、嵌入式资源与限制
-
-smart_home 运行在 openvela/NuttX 上，核心约束来自 cAGENT 的 Kconfig profile、
-编译期 buffer 上限、单次 `agent_run` 运行限制，以及 LVGL/网络/TLS 等平台资源。
-
-### 7.1 cAGENT 容量上限
-
-cAGENT 的编译期上限采用三级优先级：
-
-```text
-直接定义 CAGENT_* 宏 > Kconfig CONFIG_CAGENT_* > 代码默认值
-```
-
-smart_home 的 Kconfig 会选择 `CAGENT_PROFILE_REACT_DEFAULTS`，用于支持多工具、
-Markdown Skill 和 OpenAI-compatible tool calling。主要容量如下：
-
-| 项 | 代码默认值 | Tiny | ReAct / smart_home | 作用 |
-|----|-----------:|-----:|-------------------:|------|
-| 最大工具数 | 12 | 8 | 16 | 可注册的 LLM tools 数量 |
-| 最大 Skill 数 | 8 | 4 | 8 | 可注册的领域策略数量 |
-| 最大 context provider 数 | 8 | 4 | 8 | 动态上下文来源数量 |
-| 最大 session 数 | 4 | 2 | 4 | 会话槽位数量 |
-| 每 session 最大消息数 | 24 | 12 | 24 | 历史消息保留上限 |
-
-smart_home 当前注册 9 个 LLM 可见工具，因此 Tiny 档的 `8 tools` 不够；应使用
-ReAct 档，或手动设置 `CONFIG_CAGENT_MAX_TOOLS >= 9`。
-
-### 7.2 上下文与 buffer 预算
-
-cAGENT 将 prompt 相关内存拆成多个 buffer，避免单一“大 context”掩盖真实瓶颈：
-
-| Buffer | 代码默认值 | Tiny | ReAct / smart_home | 用途 |
-|--------|-----------:|-----:|-------------------:|------|
-| `CAGENT_CONTEXT_BUFFER_SIZE` | 4096 | 2048 | 4096 | 兼容基础值 |
-| `CAGENT_SYSTEM_CONTEXT_BUFFER_SIZE` | 4096 | 2048 | 4096 | system prompt、Skill、context provider 输出 |
-| `CAGENT_TOOL_SCHEMA_BUFFER_SIZE` | 4096 | 4096 | 8192 | OpenAI-compatible tools schema |
-| `CAGENT_MESSAGES_BUFFER_SIZE` | 4096 | 2048 | 4096 | session messages JSON |
-| `CAGENT_HTTP_REQUEST_BUFFER_SIZE` | 4096 | 4096 | 12288 | HTTP 请求体 |
-| `CAGENT_HTTP_RESPONSE_BUFFER_SIZE` | 4096 | 4096 | 8192 | HTTP 响应体 |
-
-单次 `agent_run` 会申请 request arena，基础大小约为：
-
-```text
-system_context + tool_schema + messages + request_arena_extra
-```
-
-默认档约为 `4096 + 4096 + 4096 = 12KB`；smart_home 的 ReAct 档约为
-`4096 + 8192 + 4096 = 16KB`。HTTP request/response buffer 属于模型 provider
-的请求/响应缓冲，不等同于 request arena，但同样会影响联网调用时的内存峰值。
-
-### 7.3 单次运行限制
-
-`agent_limits_t` 和 Kconfig 共同限制每次 ReAct 推理，避免嵌入式设备上无限循环或
-长时间占用资源：
-
-| 项 | 代码默认值 | Tiny | ReAct / smart_home | 作用 |
-|----|-----------:|-----:|-------------------:|------|
-| 最大 ReAct 步数 | 8 | 4 | 10 | 单次请求最多模型/工具迭代轮数 |
-| 总超时 | 30000ms | 15000ms | 45000ms | 单次 `agent_run` 总耗时上限 |
-| 模型调用超时 | 15000ms | 10000ms | 30000ms | 单次 LLM HTTP 调用上限 |
-| 工具调用超时 | 3000ms | 2000ms | 5000ms | 单次本地 tool 执行上限 |
-| 输出 token 预算 | 512 | 256 | 768 | 映射到 provider 的 max output tokens |
-
-此外，smart_home 任务栈默认 `CONFIG_SMART_HOME_DEMO_STACKSIZE=32768`。LVGL UI、
-网络栈、TLS、文件系统和模型 HTTP buffer 会带来额外平台开销。
-
-### 7.4 smart_home 资源建议
-
-- Goldfish 模拟器建议使用 ReAct 档，便于调试完整 tools schema、多轮对话和 Skill 读取。
-- ESP32-S3-BOX-3 真机也使用 ReAct 档起步，因为 9 个工具和 5 个 Markdown Skill 已超过 Tiny 档的工具容量。
-- 若出现 `AGENT_ERROR_CONTEXT_OVERFLOW(-8)`，优先检查 system context、Skill 注入量和 `CAGENT_SYSTEM_CONTEXT_BUFFER_SIZE`。
-- 若出现 `AGENT_ERROR_LIMIT(-5)`，优先检查 tools schema、messages buffer、session 消息数或工具数量上限。
-- `read_skill` 用于降低常驻上下文占用：常用安全策略可以全量注入，场景/天气等长 Skill 可按需读取。
-- README 不给出精确 RAM/ROM 占用数字；正式发布前应以 `size`、map 文件或运行期内存统计为准。
-
----
-
-## 八、技术栈
-
-| 层次 | 技术 |
-|------|------|
-| 操作系统 | openvela (NuttX RTOS) |
-| AI 框架 | cAGENT（自研，ReAct Agent，纯 C 语言，32KB 核心栈） |
-| LLM 接口 | OpenAI Compatible API (HTTP + TLS) |
-| 默认模型 | DeepSeek V4 Flash |
-| 图形界面 | LVGL 9.x + FreeType + MiSans 字体 |
-| 网络协议 | WPA2 + DHCP + DNS + HTTPS |
-| 硬件目标 | ESP32-S3-BOX-3 (240MHz, 8MB PSRAM, 320×240 LCD) |
-| 模拟器 | QEMU goldfish-arm64 |
-
----
-
-## 九、开源协议与合规
-
-| 文件 | 说明 |
-|------|------|
-| `LICENSE` | Apache License 2.0 |
-| `NOTICE` | 版权归属声明 |
-| `THIRD-PARTY-NOTICES` | 第三方软件与资源许可声明（LVGL、libuv、mbedTLS、FreeType、MiSans、Font Awesome Free、lodepng/libpng 等） |
-
-所有自研代码采用 Apache 2.0 协议。`cAGENT` 是本项目内自研 Agent core，
-其架构和部分运行时实现经验参考 openvela `packages/ai_agent`。第三方软件
-与资源按各自上游许可随项目声明：
-- Apache 2.0（mbedTLS）✓
-- MIT / permissive（LVGL、libuv、lodepng、libpng）✓
-- FTL 或 GPL-2.0-or-later（FreeType）✓
-- MiSans 字体许可（MiSans 与子集字体）✓
-- SIL OFL 1.1（Font Awesome Free 生成的 LVGL 图标字体数据）✓
-
----
-
-## 十、演示与日志
-
-### 运行演示
-
-**Console UI 交互示例：**
-```
-=== Smart Home Agent Demo ===
-backend: api.deepseek.com/v1/chat/completions model=deepseek-v4-flash
-type 'quit' to exit
-
-home> 打开客厅灯
-[Agent] 正在调用 set_light...
-[Result] {"ok":true,"room":"living_room","on":true,"brightness":60}
-已为您打开客厅灯，亮度设为60%。
-
-home> 我要睡觉了
-[Agent] 正在调用 run_scene...
-[Result] {"ok":true,...}
-已开启睡眠模式：客厅灯关闭，卧室灯调至10%，空调26°C制冷。
-```
-
-**LVGL UI 三页面：**
-- Panel：设备卡片网格 + 房间筛选 + 控制弹窗（滑块/下拉）
-- Chat：气泡对话 + 工具调用追踪卡片 + 屏幕键盘
-- Settings：模型后端切换 + API 配置
-
-### AI Coding 日志
-
-完整对话日志见 `logs/` 目录，记录了 AI 辅助开发全过程：
-- 架构设计讨论
-- 代码生成与审查
-- LVGL UI 开发
-- 编译错误调试
-- 文档编写
+自研代码遵循 [Apache License 2.0](LICENSE)。第三方软件和素材许可见 [NOTICE](NOTICE) 与 [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES)。
