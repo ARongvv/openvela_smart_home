@@ -10,6 +10,7 @@
 #endif
 
 #include "../config/smart_home_backends.h"
+#include "../config/smart_home_config.h"
 #include "../config/smart_home_config_store.h"
 #include "../config/smart_home_secrets.h"
 #include "../device/smart_home_device.h"
