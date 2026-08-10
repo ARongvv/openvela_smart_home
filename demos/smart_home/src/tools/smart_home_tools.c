@@ -6,9 +6,23 @@
 #include <string.h>
 #include <time.h>
 
+#ifdef CONFIG_SMART_HOME_AHT30_TOOL
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
+#include <arch/board/board.h>
+#include <nuttx/sensors/ioctl.h>
+#endif
+
 #define SMART_HOME_MAX_TIMERS 8
 
 #define SCHEMA_GET_HOME_STATUS                                             \
+    "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}"
+
+#define SCHEMA_GET_INDOOR_ENVIRONMENT                                      \
     "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}"
 
 #define SCHEMA_GET_WEATHER                                                 \
@@ -322,6 +336,66 @@ static int status_tool(const agent_tool_call_t *call,
     result->error_message = result->status == AGENT_OK ? NULL : "status failed";
     return result->status;
 }
+
+#ifdef CONFIG_SMART_HOME_AHT30_TOOL
+static int indoor_environment_tool(const agent_tool_call_t *call,
+                                   agent_tool_result_t *result,
+                                   void *user_data)
+{
+    static char output[256];
+    struct box3_aht30_data_s data;
+    int temperature_abs;
+    int saved_errno;
+    int fd;
+    int ret;
+
+    (void)call;
+    (void)user_data;
+
+    fd = open("/dev/aht0", O_RDONLY);
+    if (fd < 0) {
+        saved_errno = errno;
+        snprintf(output, sizeof(output),
+                 "{\"ok\":false,\"source\":\"box3_sensor_01_aht30\","
+                 "\"error\":\"sensor_unavailable\",\"errno\":%d}",
+                 saved_errno);
+        result->status = AGENT_ERROR;
+        result->content_json = output;
+        result->error_message = "AHT30 sensor unavailable";
+        return result->status;
+    }
+
+    ret = ioctl(fd, SNIOC_READ_CONVERT_DATA,
+                (unsigned long)(uintptr_t)&data);
+    if (ret < 0) {
+        saved_errno = errno;
+        close(fd);
+        snprintf(output, sizeof(output),
+                 "{\"ok\":false,\"source\":\"box3_sensor_01_aht30\","
+                 "\"error\":\"sensor_read_failed\",\"errno\":%d}",
+                 saved_errno);
+        result->status = AGENT_ERROR;
+        result->content_json = output;
+        result->error_message = "AHT30 sensor read failed";
+        return result->status;
+    }
+
+    close(fd);
+    temperature_abs = data.temperature < 0 ? -data.temperature :
+                                              data.temperature;
+    snprintf(output, sizeof(output),
+             "{\"ok\":true,\"source\":\"box3_sensor_01_aht30\","
+             "\"device\":\"/dev/aht0\",\"fresh\":true,"
+             "\"temperature_c\":%s%d.%03d,\"humidity_percent\":%d.%03d}",
+             data.temperature < 0 ? "-" : "", temperature_abs / 1000,
+             temperature_abs % 1000, data.humidity / 1000,
+             data.humidity % 1000);
+    result->status = AGENT_OK;
+    result->content_json = output;
+    result->error_message = NULL;
+    return AGENT_OK;
+}
+#endif
 
 static int weather_tool(const agent_tool_call_t *call,
                         agent_tool_result_t *result,
@@ -733,6 +807,21 @@ int smart_home_tools_register(agent_t *agent,
     if (ret != AGENT_OK) {
         return ret;
     }
+
+#ifdef CONFIG_SMART_HOME_AHT30_TOOL
+    ret = register_local_tool(agent,
+                              "get_indoor_environment",
+                              "Read current indoor temperature and humidity from the Box3 AHT30 sensor.",
+                              SCHEMA_GET_INDOOR_ENVIRONMENT,
+                              SMART_HOME_TOOL_CATEGORY_QUERY,
+                              indoor_environment_tool,
+                              NULL,
+                              AGENT_TOOL_FLAG_LLM_VISIBLE |
+                                  AGENT_TOOL_FLAG_READ_ONLY);
+    if (ret != AGENT_OK) {
+        return ret;
+    }
+#endif
 
     ret = register_local_tool(agent,
                               "get_weather",

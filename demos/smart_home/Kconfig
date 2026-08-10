@@ -28,6 +28,16 @@ config SMART_HOME_DEMO_PRIORITY
     int "Smart home demo task priority"
     default 100
 
+config SMART_HOME_AHT30_TOOL
+    bool "Enable Box3 AHT30 indoor environment tool"
+    depends on ARCH_CHIP_ESP32S3 && ESP32S3_BOX3_SENSOR
+    default y
+    help
+      Register get_indoor_environment as a local, read-only tool. It samples
+      the ESP32-S3-BOX-3-SENSOR-01 AHT30 at /dev/aht0 for each call. The tool
+      is intentionally unavailable on non-ESP32-S3 targets and does not
+      replace the demo's simulated environment state.
+
 config SMART_HOME_MAX_BACKENDS
     int "Maximum LLM backend presets in backends.json"
     default 8

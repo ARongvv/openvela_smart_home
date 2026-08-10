@@ -32,7 +32,11 @@ AC rules:
 
 Environment-aware rules:
 
-- `environment.temperature`, `humidity`, and `ambient_light` are simulated sensor inputs.
+- `get_home_status.environment` contains simulated temperature, humidity, and ambient-light inputs.
+- When `get_indoor_environment` is registered, use it for a user's request
+  about the current indoor temperature or humidity. Its AHT30 result is a
+  fresh physical measurement; do not describe the simulated environment as a
+  sensor reading.
 - If temperature is above 28C and the user asks for comfort or cooling, prefer bedroom AC cooling.
 - If temperature is below 18C, avoid cooling unless explicitly requested.
 - If ambient light is below 80lx and the user says it is dark, use `set_light`.
