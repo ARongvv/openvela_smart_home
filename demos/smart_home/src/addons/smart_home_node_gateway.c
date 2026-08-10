@@ -43,6 +43,7 @@ struct smart_home_node_gateway {
     bool state_mutex_ready;
     bool worker_started;
     bool stopping;
+    uint32_t presentation_revision;
 };
 
 static int node_stack_alloc(size_t stack_size, caddons_thread_stack_t *stack,
@@ -201,7 +202,16 @@ static void catalog_changed(void *user_data)
 {
     smart_home_node_gateway_t *gateway = user_data;
 
-    if (gateway && gateway->sem_ready) {
+    if (!gateway) {
+        return;
+    }
+
+    if (gateway->state_mutex_ready) {
+        pthread_mutex_lock(&gateway->state_mutex);
+        gateway->presentation_revision++;
+        pthread_mutex_unlock(&gateway->state_mutex);
+    }
+    if (gateway->sem_ready) {
         sem_post(&gateway->mutation_sem);
     }
 }
@@ -459,4 +469,29 @@ void smart_home_node_gateway_stop(smart_home_node_gateway_t **gateway_ptr)
 
     destroy_gateway(*gateway_ptr);
     *gateway_ptr = NULL;
+}
+
+size_t smart_home_node_gateway_list(const smart_home_node_gateway_t *gateway,
+                                    caddons_node_info_t *nodes,
+                                    size_t capacity,
+                                    uint32_t *revision_out)
+{
+    smart_home_node_gateway_t *mutable_gateway =
+        (smart_home_node_gateway_t *)gateway;
+    size_t count;
+
+    if (revision_out) {
+        *revision_out = 0;
+    }
+    if (!gateway || !gateway->gateway) {
+        return 0;
+    }
+
+    count = caddons_node_gateway_list(gateway->gateway, nodes, capacity);
+    if (revision_out && gateway->state_mutex_ready) {
+        pthread_mutex_lock(&mutable_gateway->state_mutex);
+        *revision_out = gateway->presentation_revision;
+        pthread_mutex_unlock(&mutable_gateway->state_mutex);
+    }
+    return count;
 }

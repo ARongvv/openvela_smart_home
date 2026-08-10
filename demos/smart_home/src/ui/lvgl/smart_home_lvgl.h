@@ -19,6 +19,7 @@
 #include <agent.h>
 #include <lvgl/lvgl.h>
 #include <pthread.h>
+#include <stdint.h>
 
 #include "../../agent/smart_home_agent.h"
 #include "../../device/smart_home_device.h"
@@ -55,6 +56,8 @@ typedef struct {
     lv_obj_t *panel_sensor_bar;
     lv_obj_t *panel_title;
     lv_obj_t *panel_add_btn;
+    lv_timer_t *remote_node_timer;
+    uint32_t remote_node_revision;
 
     /* Panel: card widgets (indexed by device slot) */
     lv_obj_t *device_cards[SMART_HOME_MAX_DEVICES];

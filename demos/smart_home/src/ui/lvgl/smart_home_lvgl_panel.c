@@ -7,6 +7,12 @@
 
 #include <stdio.h>
 #include <stdint.h>
+#include <string.h>
+
+#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+#include "../../addons/smart_home_node_gateway.h"
+#include "cagent_addons/limits.h"
+#endif
 
 enum {
     ENV_TEMP = 0,
@@ -18,6 +24,10 @@ static void rebuild_device_cards(smart_home_lvgl_t *ui);
 static void update_popup_value(smart_home_lvgl_t *ui);
 static void open_device_editor(smart_home_lvgl_t *ui,
                                const smart_home_device_t *device);
+
+#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+static void remote_node_timer_cb(lv_timer_t *timer);
+#endif
 
 static void layout_device_keyboard(smart_home_lvgl_t *ui, int visible)
 {
@@ -975,6 +985,149 @@ static lv_obj_t *create_add_card(lv_obj_t *grid, smart_home_lvgl_t *ui)
     return card;
 }
 
+#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+static void format_remote_command_text(const caddons_node_info_t *node,
+                                       char *buffer,
+                                       size_t buffer_size)
+{
+    const char *separator = "";
+    size_t i;
+    size_t used;
+
+    if (!buffer || buffer_size == 0u) {
+        return;
+    }
+
+    snprintf(buffer, buffer_size, "Commands: ");
+    used = strlen(buffer);
+    if (!node || node->command_count == 0u) {
+        snprintf(buffer, buffer_size, "Commands: none");
+        return;
+    }
+
+    for (i = 0; i < node->command_count &&
+                i < CAGENT_ADDONS_MAX_NODE_COMMANDS; i++) {
+        int written;
+
+        if (!node->commands[i][0]) {
+            continue;
+        }
+        written = snprintf(buffer + used, buffer_size - used, "%s%s",
+                           separator, node->commands[i]);
+        if (written < 0 || (size_t)written >= buffer_size - used) {
+            if (buffer_size >= 4u) {
+                memcpy(buffer + buffer_size - 4u, "...", 4u);
+            }
+            return;
+        }
+        used += (size_t)written;
+        separator = ", ";
+    }
+
+    if (used == strlen("Commands: ")) {
+        snprintf(buffer, buffer_size, "Commands: none");
+    }
+}
+
+static lv_obj_t *create_remote_node_card(lv_obj_t *grid,
+                                         const caddons_node_info_t *node)
+{
+    int card_w = smart_home_lvgl_content_w() / 2 - 12;
+    int card_h = smart_home_lvgl_compact() ? 118 : 132;
+    int font_size = smart_home_lvgl_compact() ? 10 : 11;
+    lv_obj_t *card;
+    lv_obj_t *content;
+    lv_obj_t *label;
+    char commands[192];
+    const char *name;
+
+    card = lv_obj_create(grid);
+    lv_obj_set_size(card, card_w, card_h);
+    smart_home_lvgl_card_style(card);
+    smart_home_lvgl_set_bg(card, SMART_HOME_UI_COLOR_SURFACE_SOFT);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_CLICKABLE);
+
+    content = lv_obj_create(card);
+    lv_obj_remove_style_all(content);
+    lv_obj_set_size(content, lv_pct(100), lv_pct(100));
+    lv_obj_clear_flag(content, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(content, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(content,
+                          LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(content, smart_home_lvgl_compact() ? 2 : 4, 0);
+    lv_obj_set_style_pad_left(content, 6, 0);
+    lv_obj_set_style_pad_right(content, 6, 0);
+
+    smart_home_lvgl_icon_create(content,
+                                ICON_DEVICE_GENERIC,
+                                smart_home_lvgl_compact() ? 18 : 22,
+                                smart_home_lvgl_compact() ? 18 : 22);
+    name = node->display_name[0] ? node->display_name : node->node_id;
+    label = smart_home_lvgl_label_create(content, name,
+                                         SMART_HOME_UI_COLOR_TEXT_PRIMARY,
+                                         font_size + 1);
+    lv_obj_set_width(label, lv_pct(100));
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+
+    label = smart_home_lvgl_label_create(content, "Online",
+                                         SMART_HOME_UI_COLOR_SUCCESS,
+                                         font_size);
+    label = smart_home_lvgl_label_create(content, "Source: Node",
+                                         SMART_HOME_UI_COLOR_TEXT_SECONDARY,
+                                         font_size);
+    format_remote_command_text(node, commands, sizeof(commands));
+    label = smart_home_lvgl_label_create(content, commands,
+                                         SMART_HOME_UI_COLOR_TEXT_MUTED,
+                                         font_size);
+    lv_obj_set_width(label, lv_pct(100));
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+    return card;
+}
+
+static void append_online_remote_node_cards(smart_home_lvgl_t *ui)
+{
+    caddons_node_info_t nodes[CAGENT_ADDONS_MAX_NODES];
+    uint32_t revision = 0;
+    size_t count;
+    size_t i;
+
+    if (!ui || !ui->app || !ui->app->node_gateway) {
+        ui->remote_node_revision = 0;
+        return;
+    }
+
+    count = smart_home_node_gateway_list(ui->app->node_gateway, nodes,
+                                          CAGENT_ADDONS_MAX_NODES, &revision);
+    ui->remote_node_revision = revision;
+    for (i = 0; i < count && i < CAGENT_ADDONS_MAX_NODES; i++) {
+        if (nodes[i].online) {
+            create_remote_node_card(ui->panel_grid, &nodes[i]);
+        }
+    }
+}
+
+static void remote_node_timer_cb(lv_timer_t *timer)
+{
+    smart_home_lvgl_t *ui = lv_timer_get_user_data(timer);
+    uint32_t revision = 0;
+
+    if (!ui || !ui->app || !ui->app->node_gateway) {
+        return;
+    }
+
+    (void)smart_home_node_gateway_list(ui->app->node_gateway, NULL, 0,
+                                        &revision);
+    if (revision != ui->remote_node_revision) {
+        smart_home_lvgl_refresh_cards(ui);
+    }
+}
+#endif
+
 static void rebuild_device_cards(smart_home_lvgl_t *ui)
 {
     int slot;
@@ -1000,6 +1153,10 @@ static void rebuild_device_cards(smart_home_lvgl_t *ui)
         ui->device_cards[slot] =
             create_device_card(ui->panel_grid, ui, slot, device);
     }
+
+#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+    append_online_remote_node_cards(ui);
+#endif
 }
 
 static lv_obj_t *create_sensor_entry(lv_obj_t *row,
@@ -1167,4 +1324,7 @@ void smart_home_lvgl_build_panel_screen(smart_home_lvgl_t *ui)
 
     smart_home_lvgl_build_nav_bar(screen, ui);
     smart_home_lvgl_refresh_cards(ui);
+#ifdef CONFIG_SMART_HOME_NODE_GATEWAY
+    ui->remote_node_timer = lv_timer_create(remote_node_timer_cb, 500, ui);
+#endif
 }

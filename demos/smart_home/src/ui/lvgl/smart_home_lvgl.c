@@ -88,6 +88,10 @@ void smart_home_lvgl_deinit(smart_home_lvgl_t *ui)
     }
     smart_home_lvgl_discard_pending(ui);
     smart_home_lvgl_settings_deinit();
+    if (ui->remote_node_timer) {
+        lv_timer_delete(ui->remote_node_timer);
+        ui->remote_node_timer = NULL;
+    }
     if (ui->screen_panel) {
         lv_obj_del(ui->screen_panel);
     }
