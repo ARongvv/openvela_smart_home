@@ -486,7 +486,7 @@ static void local_tool_switch_event(lv_event_t *event)
     lv_obj_t *target = lv_event_get_target(event);
     smart_home_lvgl_t *ui;
     char message[96];
-    int enabled;
+    int allowed;
     int ret;
 
     if (lv_event_get_code(event) == LV_EVENT_DELETE) {
@@ -500,27 +500,27 @@ static void local_tool_switch_event(lv_event_t *event)
     }
 
     ui = context->ui;
-    enabled = lv_obj_has_state(target, LV_STATE_CHECKED) ? 1 : 0;
+    allowed = lv_obj_has_state(target, LV_STATE_CHECKED) ? 1 : 0;
     if (ui->request_inflight) {
-        set_tool_switch_state(target, !enabled);
+        set_tool_switch_state(target, !allowed);
         set_settings_status(ui,
                             "Wait for the current request to finish.",
                             SMART_HOME_UI_COLOR_WARNING);
         return;
     }
 
-    ret = smart_home_agent_app_set_local_tool_enabled(ui->app,
-                                                       context->name,
-                                                       enabled);
+    ret = smart_home_agent_app_set_local_tool_access(ui->app,
+                                                      context->name,
+                                                      allowed);
     if (ret != AGENT_OK) {
-        set_tool_switch_state(target, !enabled);
+        set_tool_switch_state(target, !allowed);
         snprintf(message, sizeof(message), "Tool update failed: %d", ret);
         set_settings_status(ui, message, SMART_HOME_UI_COLOR_DANGER);
         return;
     }
 
     snprintf(message, sizeof(message), "%s %s.", context->name,
-             enabled ? "enabled" : "disabled");
+             allowed ? "allowed" : "blocked");
     set_settings_status(ui, message, SMART_HOME_UI_COLOR_SUCCESS);
 }
 
@@ -531,6 +531,7 @@ static void create_local_tool_switch(lv_obj_t *parent,
     local_tool_switch_context_t *context;
     lv_obj_t *sw;
     size_t name_length;
+    int allowed = 1;
 
     if (!parent || !tool || !tool->name ||
         tool->group_id != SMART_HOME_TOOL_GROUP_LOCAL) {
@@ -547,7 +548,12 @@ static void create_local_tool_switch(lv_obj_t *parent,
     memcpy(context->name, tool->name, name_length + 1u);
     sw = lv_switch_create(parent);
     lv_obj_set_size(sw, 44, 24);
-    set_tool_switch_state(sw, tool->enabled);
+    if (smart_home_agent_app_local_tool_access_allowed(ui->app,
+                                                        tool->name,
+                                                        &allowed) != AGENT_OK) {
+        allowed = 1;
+    }
+    set_tool_switch_state(sw, allowed);
     lv_obj_add_event_cb(sw, local_tool_switch_event, LV_EVENT_ALL, context);
 }
 
@@ -559,6 +565,7 @@ static void create_tool_directory_row(lv_obj_t *parent,
     lv_obj_t *title_row;
     lv_obj_t *label;
     char status[64];
+    int access_allowed = 1;
 
     row = lv_obj_create(parent);
     lv_obj_remove_style_all(row);
@@ -589,9 +596,16 @@ static void create_tool_directory_row(lv_obj_t *parent,
 
     create_local_tool_switch(title_row, ui, tool);
 
+    if (tool && tool->group_id == SMART_HOME_TOOL_GROUP_LOCAL) {
+        (void)smart_home_agent_app_local_tool_access_allowed(ui->app,
+                                                              tool->name,
+                                                              &access_allowed);
+    }
     snprintf(status, sizeof(status), "%s | %s%s",
              tool_source_name(tool ? tool->group_id : 0u),
-             tool && tool->enabled ? "enabled" : "disabled",
+             tool && tool->enabled
+                 ? (access_allowed ? "allowed" : "blocked")
+                 : "unavailable",
              tool && !tool->llm_visible ? " | hidden from AI" : "");
     label = smart_home_lvgl_label_create(row,
                                          status,

@@ -36,6 +36,15 @@ typedef struct {
     char last_error[96];
 } smart_home_system_status_t;
 
+/* 本地工具的用户访问策略；底层工具是否可用仍由 cAGENT enabled 表示。 */
+#define SMART_HOME_LOCAL_TOOL_ACCESS_MAX CAGENT_MAX_TOOLS
+#define SMART_HOME_LOCAL_TOOL_NAME_SIZE  64u
+
+typedef struct {
+    char name[SMART_HOME_LOCAL_TOOL_NAME_SIZE];
+    int allowed;
+} smart_home_local_tool_access_t;
+
 #if defined(CONFIG_SMART_HOME_NODE_GATEWAY) || defined(CONFIG_SMART_HOME_MCP_BRIDGE) || \
     defined(CONFIG_SMART_HOME_APP_BRIDGE)
 #include <pthread.h>
@@ -59,6 +68,9 @@ typedef struct smart_home_agent_app {
     smart_home_skill_store_t skill_store;
     smart_home_model_config_t model_config;
     smart_home_system_status_t system_status;
+    smart_home_local_tool_access_t
+        local_tool_access[SMART_HOME_LOCAL_TOOL_ACCESS_MAX];
+    size_t local_tool_access_count;
     uint64_t run_start_ms;
 #if defined(CONFIG_SMART_HOME_NODE_GATEWAY) || defined(CONFIG_SMART_HOME_MCP_BRIDGE) || \
     defined(CONFIG_SMART_HOME_APP_BRIDGE)
@@ -94,7 +106,10 @@ int smart_home_agent_app_enumerate_tools(
     const smart_home_agent_app_t *app,
     agent_tool_enumerate_fn callback,
     void *user_data);
-/** 仅允许启用/禁用本地注册工具，远端 Node/MCP 工具由各自连接管理。 */
-int smart_home_agent_app_set_local_tool_enabled(smart_home_agent_app_t *app,
-                                                const char *tool_name,
-                                                int enabled);
+/** 设置本地工具的用户访问策略；拒绝时工具不会执行，但仍向模型声明。 */
+int smart_home_agent_app_set_local_tool_access(smart_home_agent_app_t *app,
+                                               const char *tool_name,
+                                               int allowed);
+/** 查询本地工具的用户访问策略；未显式配置的本地工具默认允许。 */
+int smart_home_agent_app_local_tool_access_allowed(
+    const smart_home_agent_app_t *app, const char *tool_name, int *allowed);

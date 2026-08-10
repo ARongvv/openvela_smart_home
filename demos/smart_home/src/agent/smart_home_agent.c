@@ -27,6 +27,9 @@
 static const char g_system_prompt[] =
     "You are a smart home assistant running on an embedded device. "
     "Use tools for every device state query or device change. "
+    "If a tool result reports policy_denied, say that the operation was not "
+    "performed because the relevant tool is disabled in Settings, and explain "
+    "how to enable it. Never claim success after a denied tool call. "
     "Reply concisely in the user's language.";
 
 #define SMART_HOME_OPENAI_REQUEST_BUFFER_MIN  12288u
@@ -40,6 +43,58 @@ static const char g_system_prompt[] =
 static uint32_t max_u32(uint32_t a, uint32_t b)
 {
     return a > b ? a : b;
+}
+
+static int local_tool_access_index(const smart_home_agent_app_t *app,
+                                   const char *tool_name)
+{
+    size_t index;
+
+    if (!app || !tool_name || !tool_name[0]) {
+        return -1;
+    }
+
+    for (index = 0u; index < app->local_tool_access_count; index++) {
+        if (strcmp(app->local_tool_access[index].name, tool_name) == 0) {
+            return (int)index;
+        }
+    }
+
+    return -1;
+}
+
+static int local_tool_access_allowed(const smart_home_agent_app_t *app,
+                                     const char *tool_name)
+{
+    int index = local_tool_access_index(app, tool_name);
+
+    return index < 0 || app->local_tool_access[index].allowed;
+}
+
+static agent_policy_decision_t smart_home_local_tool_policy(
+    const agent_policy_request_t *request, void *user_data)
+{
+    const smart_home_agent_app_t *app = user_data;
+
+    if (!app || !request || request->action != AGENT_POLICY_ACTION_TOOL_CALL ||
+        !request->tool_call || !request->tool_call->name) {
+        return AGENT_POLICY_ALLOW;
+    }
+
+    return local_tool_access_allowed(app, request->tool_call->name)
+               ? AGENT_POLICY_ALLOW
+               : AGENT_POLICY_DENY;
+}
+
+static void set_empty_reply_fallback(char *output, size_t output_size)
+{
+    if (!output || output_size == 0u) {
+        return;
+    }
+
+    snprintf(output,
+             output_size,
+             "抱歉，当前没有可用工具完成该操作。请检查“设置 → 工具访问”中是否已启用相应控制工具。");
 }
 
 static void smart_home_status_init(smart_home_system_status_t *status)
@@ -216,6 +271,16 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
     app->system_status.tools_status = ret;
     if (ret != AGENT_OK) {
         smart_home_status_error(app, "Tools", ret);
+    }
+
+    ret = agent_set_policy_callback(app->agent,
+                                    smart_home_local_tool_policy,
+                                    app);
+    if (ret != AGENT_OK) {
+        app->system_status.tools_status = ret;
+        smart_home_status_error(app, "Tool policy", ret);
+        smart_home_agent_app_deinit(app);
+        return ret;
     }
 
     agent_set_event_callback(app->agent,
@@ -456,6 +521,7 @@ int smart_home_agent_run(smart_home_agent_app_t *app,
 
     memset(&request, 0, sizeof(request));
     memset(&response, 0, sizeof(response));
+    output[0] = '\0';
 
     request.session_id = SMART_HOME_SESSION_ID;
     request.input = input;
@@ -471,6 +537,9 @@ int smart_home_agent_run(smart_home_agent_app_t *app,
 #ifdef SMART_HOME_HAS_REMOTE_TOOLS
     pthread_mutex_unlock(&app->agent_mutex);
 #endif
+    if (ret == AGENT_OK && output[0] == '\0') {
+        set_empty_reply_fallback(output, output_size);
+    }
     return ret;
 }
 
@@ -498,6 +567,7 @@ int smart_home_agent_app_enumerate_tools(
 typedef struct {
     const char *name;
     int is_local;
+    int core_enabled;
 } local_tool_match_t;
 
 static int match_local_tool(const agent_tool_info_t *tool, void *user_data)
@@ -508,14 +578,15 @@ static int match_local_tool(const agent_tool_info_t *tool, void *user_data)
         strcmp(tool->name, match->name) == 0 &&
         tool->group_id == SMART_HOME_TOOL_GROUP_LOCAL) {
         match->is_local = 1;
+        match->core_enabled = tool->enabled;
     }
 
     return AGENT_OK;
 }
 
-int smart_home_agent_app_set_local_tool_enabled(smart_home_agent_app_t *app,
-                                                const char *tool_name,
-                                                int enabled)
+int smart_home_agent_app_set_local_tool_access(smart_home_agent_app_t *app,
+                                               const char *tool_name,
+                                               int allowed)
 {
     local_tool_match_t match = {
         .name = tool_name,
@@ -538,8 +609,31 @@ int smart_home_agent_app_set_local_tool_enabled(smart_home_agent_app_t *app,
     if (ret == AGENT_OK && !match.is_local) {
         ret = AGENT_ERROR_NOTSUP;
     }
+    if (ret == AGENT_OK && !match.core_enabled) {
+        ret = AGENT_ERROR_NOTSUP;
+    }
     if (ret == AGENT_OK) {
-        ret = agent_tool_set_enabled(app->agent, tool_name, enabled);
+        int index = local_tool_access_index(app, tool_name);
+
+        if (index < 0) {
+            size_t name_length = strlen(tool_name);
+
+            if (name_length >= SMART_HOME_LOCAL_TOOL_NAME_SIZE) {
+                ret = AGENT_ERROR_LIMIT;
+            } else if (app->local_tool_access_count >=
+                       SMART_HOME_LOCAL_TOOL_ACCESS_MAX) {
+                ret = AGENT_ERROR_LIMIT;
+            } else {
+                index = (int)app->local_tool_access_count++;
+                memcpy(app->local_tool_access[index].name,
+                       tool_name,
+                       name_length + 1u);
+            }
+        }
+
+        if (ret == AGENT_OK && index >= 0) {
+            app->local_tool_access[index].allowed = allowed ? 1 : 0;
+        }
     }
 #ifdef SMART_HOME_HAS_REMOTE_TOOLS
     pthread_mutex_unlock(&app->agent_mutex);
@@ -552,5 +646,22 @@ int smart_home_agent_app_set_local_tool_enabled(smart_home_agent_app_t *app,
     }
 
     app->system_status.last_error[0] = '\0';
+    return AGENT_OK;
+}
+
+int smart_home_agent_app_local_tool_access_allowed(
+    const smart_home_agent_app_t *app, const char *tool_name, int *allowed)
+{
+    if (!app || !tool_name || !tool_name[0] || !allowed) {
+        return AGENT_ERROR_INVALID;
+    }
+
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
+    pthread_mutex_lock((pthread_mutex_t *)&app->agent_mutex);
+#endif
+    *allowed = local_tool_access_allowed(app, tool_name) ? 1 : 0;
+#ifdef SMART_HOME_HAS_REMOTE_TOOLS
+    pthread_mutex_unlock((pthread_mutex_t *)&app->agent_mutex);
+#endif
     return AGENT_OK;
 }
