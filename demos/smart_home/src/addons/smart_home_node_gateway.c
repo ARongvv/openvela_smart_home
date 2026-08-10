@@ -446,10 +446,14 @@ int smart_home_node_gateway_start(smart_home_node_gateway_t **gateway_out,
     }
     rc = caddons_node_gateway_start(gateway->gateway);
     if (rc != CADDONS_OK) {
+        printf("[smart_home_node] gateway start failed rc=%d\n", rc);
         goto fail;
     }
 
     *gateway_out = gateway;
+    printf("[smart_home_node] gateway listening on %s:%u\n",
+           CONFIG_SMART_HOME_NODE_GATEWAY_BIND_HOST,
+           (unsigned int)CONFIG_SMART_HOME_NODE_GATEWAY_PORT);
     syslog(LOG_INFO, "smart_home: Node gateway listening on %s:%u\n",
            CONFIG_SMART_HOME_NODE_GATEWAY_BIND_HOST,
            (unsigned int)CONFIG_SMART_HOME_NODE_GATEWAY_PORT);

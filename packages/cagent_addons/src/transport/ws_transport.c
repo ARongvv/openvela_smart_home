@@ -638,14 +638,28 @@ static int server_handshake(caddons_transport_peer_t *peer, const char *path)
     uint64_t deadline = monotonic_ms() + peer->owner->connect_timeout_ms;
     int rc = read_http_headers(peer->fd, request, sizeof(request),
                                deadline, &request_len);
-    if (rc != CADDONS_OK) return rc;
+    if (rc != CADDONS_OK) {
+        printf("[caddons_ws] read upgrade failed fd=%d rc=%d\n", peer->fd, rc);
+        return rc;
+    }
     rc = caddons_ws_parse_client_upgrade(request, request_len, path,
                                          key, sizeof(key));
-    if (rc != CADDONS_OK) return rc;
+    if (rc != CADDONS_OK) {
+        printf("[caddons_ws] parse upgrade failed fd=%d rc=%d length=%u\n",
+               peer->fd, rc, (unsigned int)request_len);
+        return rc;
+    }
     rc = caddons_ws_build_server_upgrade(key, response, sizeof(response),
                                          &response_len);
-    if (rc != CADDONS_OK) return rc;
-    return raw_send_all(peer->fd, response, response_len, deadline);
+    if (rc != CADDONS_OK) {
+        printf("[caddons_ws] build upgrade failed fd=%d rc=%d\n", peer->fd, rc);
+        return rc;
+    }
+    rc = raw_send_all(peer->fd, response, response_len, deadline);
+    if (rc != CADDONS_OK) {
+        printf("[caddons_ws] send upgrade failed fd=%d rc=%d\n", peer->fd, rc);
+    }
+    return rc;
 }
 
 static int client_handshake(caddons_transport_peer_t *peer,
@@ -701,6 +715,8 @@ static void reap_finished_peers(ws_context_t *context)
 static void *accept_worker(void *argument)
 {
     ws_context_t *context = argument;
+
+    printf("[caddons_ws] accept worker started\n");
     while (context_running(context)) {
         struct pollfd descriptor;
         int listen_fd;
@@ -715,26 +731,41 @@ static void *accept_worker(void *argument)
         descriptor.revents = 0;
         rc = poll(&descriptor, 1, WS_ACCEPT_POLL_MS);
         if (rc < 0 && errno == EINTR) continue;
-        if (rc <= 0) continue;
-        if (!(descriptor.revents & POLLIN)) break;
+        if (rc < 0) {
+            printf("[caddons_ws] accept poll failed errno=%d\n", errno);
+            break;
+        }
+        if (rc == 0) continue;
+        if (!(descriptor.revents & POLLIN)) {
+            printf("[caddons_ws] accept poll revents=0x%x\n",
+                   (unsigned int)descriptor.revents);
+            break;
+        }
         for (;;) {
             caddons_transport_peer_t *peer;
             int fd = accept(listen_fd, NULL, NULL);
             if (fd < 0) {
                 if (errno == EINTR) continue;
+                if (errno != EAGAIN && errno != EWOULDBLOCK) {
+                    printf("[caddons_ws] accept failed errno=%d\n", errno);
+                }
                 break;
             }
             if (set_nonblocking(fd) != CADDONS_OK) {
+                printf("[caddons_ws] peer nonblocking setup failed fd=%d\n", fd);
                 close(fd);
                 break;
             }
             peer = reserve_peer(context, fd, CADDONS_WS_SERVER);
             if (!peer) {
+                printf("[caddons_ws] peer capacity reached fd=%d\n", fd);
                 close(fd);
                 break;
             }
             rc = server_handshake(peer, context->server_path);
             if (rc != CADDONS_OK || !context_running(context)) {
+                printf("[caddons_ws] server handshake failed fd=%d rc=%d\n",
+                       fd, rc);
                 release_unstarted_peer(peer);
                 break;
             }
@@ -743,6 +774,8 @@ static void *accept_worker(void *argument)
             pthread_mutex_unlock(&context->mutex);
             rc = create_reader(peer);
             if (rc != CADDONS_OK) {
+                printf("[caddons_ws] peer reader creation failed fd=%d rc=%d\n",
+                       fd, rc);
                 release_unstarted_peer(peer);
                 break;
             }
@@ -847,7 +880,11 @@ static int transport_start_server(caddons_transport_t *transport,
     }
     pthread_mutex_unlock(&context->mutex);
     fd = listen_socket(bind_host, port);
-    if (fd < 0) return CADDONS_ERR_NETWORK;
+    if (fd < 0) {
+        printf("[caddons_ws] listen failed host=%s port=%u errno=%d\n",
+               bind_host ? bind_host : "*", (unsigned int)port, errno);
+        return CADDONS_ERR_NETWORK;
+    }
     pthread_mutex_lock(&context->mutex);
     context->listen_fd = fd;
     context->running = true;
@@ -856,11 +893,16 @@ static int transport_start_server(caddons_transport_t *transport,
     pthread_mutex_unlock(&context->mutex);
     rc = create_accept_thread(context);
     if (rc != CADDONS_OK) {
+        printf("[caddons_ws] accept worker creation failed rc=%d\n", rc);
         close(fd);
         pthread_mutex_lock(&context->mutex);
         context->listen_fd = -1;
         context->running = false;
         pthread_mutex_unlock(&context->mutex);
+    }
+    else {
+        printf("[caddons_ws] server listening host=%s port=%u path=%s\n",
+               bind_host ? bind_host : "*", (unsigned int)port, path);
     }
     return rc;
 }
