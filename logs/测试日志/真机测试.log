@@ -1,0 +1,106 @@
+(myenv) arongw@arongw22:~/openvela$ picocom -b 115200 /dev/ttyACM0
+picocom v3.1
+
+port is        : /dev/ttyACM0
+flowcontrol    : none
+baudrate is    : 115200
+parity is      : none
+databits are   : 8
+stopbits are   : 1
+escape is      : C-a
+local echo is  : no
+noinit is      : no
+noreset is     : no
+hangup is      : no
+nolock is      : no
+send_cmd is    : sz -vv
+receive_cmd    : rz -vv -E
+imap is        :
+omap is        :
+emap is        : crcrlf,delbs,
+logfile is     : none
+initstring     :
+exit_after     : not set
+exit is        : no
+
+Type [C-a] [C-h] to see available commands
+Terminal ready
+0;32mI (1074) phy_init: phy_version 680,a6008b2,Jun  4 2024,16:41:10
+telnetd [6:100]
+
+NuttShell (NSH)
+nsh> ifup wlan0
+ifup wlan0...OK
+nsh> wapi psk wlan0 <REDACTED> 3
+nsh> wapi essid wlan0 BS552 1
+nsh> renew wlan0
+nsh> smart_home
+=== Smart Home Agent Demo ===
+type 'quit' to exit
+
+[smart_home_net] init-begin if=wlan0 ip=192.168.1.103 gateway=192.168.1.1 result=0 init=1 ip_status=1 dns=1 online=0
+[smart_home_net] init-end if=wlan0 ip=192.168.1.103 gateway=192.168.1.1 result=0 init=0 ip_status=0 dns=0 online=1
+[cagent_mem] main-stack ptr=0x3fcd602c region=SRAM
+[cagent_mem] smart-home-app ptr=0x3fcd2d80 region=SRAM
+[cagent_mem] app-run-service ptr=0x3fccca58 region=SRAM
+[cagent_mem] app-run-worker-stack-base ptr=0x3c170190 region=PSRAM
+[cagent_mem] app-run-worker-stack-reserved psram_bulk total=262144 free=196192 largest=0
+[cagent_mem] app-run-worker-stack ptr=0x3c180110 region=PSRAM
+[cagent_mem] mcp-bridge-context ptr=0x3fccdaf8 region=SRAM
+[cagent_mem] bridge-context ptr=0x3fcdf808 region=SRAM
+[cagent_mem] mcp-worker-stack ptr=0x3fcb4048 region=SRAM
+[smart_home_mem] bridge-worker-before-create fordblks=15868840 mxordblk=15805864 uordblks=878016
+[cagent_mem] bridge-worker-before-create psram_bulk total=262144 free=196192 largest=0
+[smart_home_mem] bridge-worker-after-create fordblks=15868600 mxordblk=15805864 uordblks=878256
+[cagent_mem] bridge-worker-stack ptr=0x3fcb5050 region=SRAM
+[cagent_mem] bridge-worker-after-create psram_bulk total=262144 free=196192 largest=0
+[cagent_mem] bridge-worker-ready psram_bulk total=262144 free=196192 largest=0
+home> hi
+[cagent_mem] agent-run-stack ptr=0x3fcd1af4 region=SRAM
+
+      +0ms |  RUN_START  | iter=0  | start
+       0ms | ITERATION   | iter=1  | err=0 | step
+       0ms | MODEL_REQ   | iter=1  | err=0 | request
+[cagent_mem] model-buffer-before psram_bulk total=262144 free=196192 largest=0
+[cagent_mem] model-request-before fordblks=15852192 mxordblk=15805864 uordblks=894664
+[cagent_mem] model-request-buffer ptr=0x3c1801a0 region=PSRAM
+[cagent_mem] model-request-after fordblks=15852192 mxordblk=15805864 uordblks=894664
+[cagent_mem] model-response-before fordblks=15852192 mxordblk=15805864 uordblks=894664
+[cagent_mem] model-response-buffer ptr=0x3c1831a8 region=PSRAM
+[cagent_mem] model-response-after fordblks=15852192 mxordblk=15805864 uordblks=894664
+[cagent_ov] http_post POST api.deepseek.com:443/v1/chat/completions body=5542 resp_cap=8192 timeout=30000
+[cagent_mem] tls-context ptr=0x3fcd10d0 region=SRAM
+[cagent_mem] tls-connect-before fordblks=15852192 mxordblk=15805864 uordblks=894664
+[cagent_ov] connecting api.deepseek.com:443 (timeout 30000 ms)
+[cagent_ov] phase=dns resolving host=api.deepseek.com port=443
+[cagent_ov] phase=dns resolved host=api.deepseek.com family=2 socktype=1
+[cagent_ov] phase=tcp peer=111.8.7.178 port=443
+[cagent_ov] phase=tcp creating socket ...
+[cagent_ov] phase=tcp connect_start fd=4 nonblocking=1
+[cagent_ov] phase=tcp connected host=api.deepseek.com port=443 fd=4
+[cagent_mem] tls-setup-after fordblks=15815776 mxordblk=15805864 uordblks=931080
+[cagent_mem] tls-handshake-before fordblks=15815752 mxordblk=15805864 uordblks=931104
+[cagent_ov] phase=tls handshake_wait fd=4 want=read
+[cagent_ov] phase=tls_handshake wait ready fd=4 events=0x1 revents=0x1
+[cagent_ov] phase=tls handshake_wait fd=4 want=read
+[cagent_ov] phase=tls_handshake wait ready fd=4 events=0x1 revents=0x1
+[cagent_ov] phase=tls handshake_wait fd=4 want=read
+[cagent_ov] phase=tls_handshake wait ready fd=4 events=0x1 revents=0x1
+[cagent_ov] phase=tls handshake_ok version=TLSv1.2 cipher=TLS-ECDHE-RSA-WITH-AES-256-GCM-SHA384 fd=4
+[cagent_mem] tls-handshake-after fordblks=15806824 mxordblk=15802200 uordblks=940032
+[cagent_mem] tls-header-buffer ptr=0x3c25e0a8 region=PSRAM
+[cagent_mem] tls-read-buffer ptr=0x3c25e0a8 region=PSRAM
+[cagent_ov] phase=tls_response_header wait ready fd=4 events=0x1 revents=0x1
+[cagent_ov] HTTP status 200 header_bytes=484
+[cagent_ov] phase=tls_response_body wait ready fd=4 events=0x1 revents=0x1
+[cagent_ov] phase=tls_response_body wait ready fd=4 events=0x1 revents=0x1
+[cagent_ov] phase=tcp close_start fd=4
+[cagent_ov] phase=tcp close_done fd=4
+[cagent_ov] http_post done status=200 body_len=889
+[cagent_mem] model-request-finished fordblks=15851976 mxordblk=15805864 uordblks=894880
+[cagent_mem] model-buffer-after-request psram_bulk total=262144 free=187992 largest=0
+    2690ms | MODEL_RESP  | iter=1  | err=0 | ok
+    2700ms |  RUN_DONE   | iter=0  | err=0 | done
+
+assistant: Hello! I'm your smart home assistant. I can help you control the lights, bedroom AC, run scenes, set timers, check the weather, or report the current home status. What would you like to do?
+home>
