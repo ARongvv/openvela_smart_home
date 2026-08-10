@@ -11,12 +11,12 @@
       "default_timeout_ms": 30000
     },
     {
-      "backend_id": "kimi",
-      "label": "Kimi",
-      "host": "api.moonshot.cn",
+      "backend_id": "mimo",
+      "label": "MiMo",
+      "host": "api.xiaomimimo.com",
       "path": "/v1/chat/completions",
       "port": "443",
-      "default_model": "moonshot-v1-8k",
+      "default_model": "mimo-v2.5",
       "default_timeout_ms": 30000
     },
     {

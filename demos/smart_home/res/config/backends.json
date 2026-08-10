@@ -16,7 +16,7 @@
       "host": "api.xiaomimimo.com",
       "path": "/v1/chat/completions",
       "port": "443",
-      "default_model": "mimo-v2-flash",
+      "default_model": "mimo-v2.5",
       "default_timeout_ms": 30000
     },
     {

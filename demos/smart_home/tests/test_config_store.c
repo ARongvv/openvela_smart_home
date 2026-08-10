@@ -264,7 +264,7 @@ static void test_settings_roundtrip_and_fallback(void)
 
     root = cJSON_CreateObject();
     cJSON_AddNumberToObject(root, "version", 1);
-    cJSON_AddStringToObject(root, "active_backend_id", "kimi");
+    cJSON_AddStringToObject(root, "active_backend_id", "mimo");
     assert(smart_home_config_settings_save(root) == AGENT_OK);
     cJSON_Delete(root);
 
@@ -272,7 +272,7 @@ static void test_settings_roundtrip_and_fallback(void)
                                            sizeof(error)) == AGENT_OK);
     assert(root != NULL);
     assert(strcmp(cJSON_GetObjectItem(root, "active_backend_id")->valuestring,
-                  "kimi") == 0);
+                  "mimo") == 0);
     cJSON_Delete(root);
 }
 

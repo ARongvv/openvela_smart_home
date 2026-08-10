@@ -16,12 +16,12 @@ static const smart_home_llm_backend_preset_t g_llm_presets[] = {
         SMART_HOME_LLM_FLAG_TOOL_CALLING
     },
     {
-        "kimi",
-        "Kimi",
-        "api.moonshot.cn",
+        "mimo",
+        "MiMo",
+        "api.xiaomimimo.com",
         "/v1/chat/completions",
         "443",
-        "moonshot-v1-8k",
+        "mimo-v2.5",
         30000u,
         SMART_HOME_LLM_FLAG_TOOL_CALLING
     },
