@@ -47,6 +47,26 @@ target_include_directories(test_config_store PRIVATE
 
 target_link_libraries(test_config_store PRIVATE m)
 
+add_executable(test_secrets
+    test_secrets.c
+    ${SMART_HOME_SRC_DIR}/config/smart_home_secrets.c
+    ${CJSON_SRC}
+)
+
+target_compile_definitions(test_secrets PRIVATE
+    FAR=
+    CONFIG_SMART_HOME_MODEL_SECRETS_PATH="${TEST_DIR}/secrets.json"
+    CONFIG_SMART_HOME_MODEL_SECRETS_MAX_FILE_SIZE=4096
+)
+
+target_include_directories(test_secrets PRIVATE
+    ${SMART_HOME_SRC_DIR}/config
+    ${CJSON_INC}
+    ${CAGENT_INC}
+)
+
+target_link_libraries(test_secrets PRIVATE m)
+
 add_executable(test_device_service
     test_device_service.c
     ${SMART_HOME_SRC_DIR}/device/smart_home_device.c
@@ -75,5 +95,6 @@ target_link_libraries(test_device_service PRIVATE m Threads::Threads)
 include(CTest)
 if(BUILD_TESTING)
     add_test(NAME config_store COMMAND test_config_store)
+    add_test(NAME secrets COMMAND test_secrets)
     add_test(NAME device_service COMMAND test_device_service)
 endif()

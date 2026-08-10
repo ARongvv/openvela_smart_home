@@ -10,7 +10,8 @@
 #endif
 
 #include "../config/smart_home_backends.h"
-#include "../config/smart_home_config.h"
+#include "../config/smart_home_config_store.h"
+#include "../config/smart_home_secrets.h"
 #include "../device/smart_home_device.h"
 #include "smart_home_tool_metadata.h"
 #include "../smart_home_cpu_debug.h"
@@ -43,6 +44,15 @@ static const char g_system_prompt[] =
 static uint32_t max_u32(uint32_t a, uint32_t b)
 {
     return a > b ? a : b;
+}
+
+static void secure_clear(void *memory, size_t size)
+{
+    volatile unsigned char *p = memory;
+
+    while (p && size-- > 0u) {
+        *p++ = 0u;
+    }
 }
 
 static int local_tool_access_index(const smart_home_agent_app_t *app,
@@ -168,18 +178,17 @@ static void smart_home_status_mcp_bridge_disabled(smart_home_agent_app_t *app,
 #endif
 static void smart_home_model_config_default(smart_home_model_config_t *config)
 {
+    const smart_home_llm_backend_preset_t *preset;
+
     if (!config) {
         return;
     }
 
     memset(config, 0, sizeof(*config));
-    strncpy(config->backend_id, "deepseek", sizeof(config->backend_id) - 1);
-    strncpy(config->host, SMART_HOME_DEMO_HOST, sizeof(config->host) - 1);
-    strncpy(config->path, SMART_HOME_DEMO_PATH, sizeof(config->path) - 1);
-    strncpy(config->port, SMART_HOME_DEMO_PORT, sizeof(config->port) - 1);
-    strncpy(config->api_key, SMART_HOME_DEMO_API_KEY, sizeof(config->api_key) - 1);
-    strncpy(config->model, SMART_HOME_DEMO_MODEL, sizeof(config->model) - 1);
-    config->timeout_ms = 30000;
+    preset = smart_home_llm_backend_default();
+    if (preset) {
+        (void)smart_home_model_config_from_preset(config, preset, 0);
+    }
     config->request_buffer_size =
         max_u32(CAGENT_HTTP_REQUEST_BUFFER_SIZE,
                 SMART_HOME_OPENAI_REQUEST_BUFFER_MIN);
@@ -187,6 +196,134 @@ static void smart_home_model_config_default(smart_home_model_config_t *config)
         max_u32(CAGENT_HTTP_RESPONSE_BUFFER_SIZE,
                 SMART_HOME_OPENAI_RESPONSE_BUFFER_MIN);
     config->max_output_tokens = 512u;
+}
+
+/* settings.json 只选择内置后端；未知/custom 项回退内置默认，避免启动时
+ * 得到没有 host/model 的不可用 provider。密钥随后始终由 secrets loader 提供。 */
+static void smart_home_model_config_load_active_backend(
+    smart_home_model_config_t *config)
+{
+    cJSON *settings = NULL;
+    cJSON *active;
+    const smart_home_llm_backend_preset_t *preset;
+    char error[64];
+    int index;
+    int ret;
+
+    if (!config) {
+        return;
+    }
+
+    ret = smart_home_config_settings_load(&settings, error, sizeof(error));
+    if (ret != AGENT_OK || !settings) {
+        syslog(LOG_WARNING, "smart_home: settings unavailable (%d)\n", ret);
+        return;
+    }
+
+    active = cJSON_GetObjectItemCaseSensitive(settings, "active_backend_id");
+    index = cJSON_IsString(active)
+                ? smart_home_llm_backend_index_by_id(active->valuestring) : -1;
+    preset = index >= 0 ? smart_home_llm_backend_get((size_t)index) : NULL;
+    if (preset && (preset->flags & SMART_HOME_LLM_FLAG_CUSTOM) == 0u) {
+        (void)smart_home_model_config_from_preset(config, preset, 0);
+    } else if (cJSON_IsString(active)) {
+        syslog(LOG_WARNING,
+               "smart_home: unsupported saved backend id; using default\n");
+    }
+    cJSON_Delete(settings);
+}
+
+static int smart_home_model_config_resolve_key(
+    const smart_home_model_config_t *config,
+    smart_home_model_config_t *resolved)
+{
+    const smart_home_llm_backend_preset_t *preset;
+    char key[sizeof(resolved->api_key)];
+    int index;
+    int ret;
+
+    if (!config || !resolved) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    *resolved = *config;
+    resolved->api_key[0] = '\0';
+    index = smart_home_llm_backend_index_by_id(config->backend_id);
+    preset = index >= 0 ? smart_home_llm_backend_get((size_t)index) : NULL;
+    if (!preset) {
+        return AGENT_ERROR_NOTFOUND;
+    }
+
+    if ((preset->flags & SMART_HOME_LLM_FLAG_CUSTOM) != 0u) {
+        if (!config->api_key[0]) {
+            return AGENT_ERROR_NOTFOUND;
+        }
+        strncpy(resolved->api_key, config->api_key,
+                sizeof(resolved->api_key) - 1u);
+        resolved->api_key[sizeof(resolved->api_key) - 1u] = '\0';
+        return AGENT_OK;
+    }
+
+    ret = smart_home_secrets_get_model_api_key(config->backend_id,
+                                                key,
+                                                sizeof(key));
+    if (ret == AGENT_OK) {
+        memcpy(resolved->api_key, key, strlen(key) + 1u);
+    }
+    secure_clear(key, sizeof(key));
+    return ret;
+}
+
+static int smart_home_save_active_backend(const char *backend_id)
+{
+    cJSON *settings = NULL;
+    cJSON *replacement;
+    char error[64];
+    int ret;
+
+    if (!backend_id || !backend_id[0]) {
+        return AGENT_ERROR_INVALID;
+    }
+
+    ret = smart_home_config_settings_load(&settings, error, sizeof(error));
+    if (ret != AGENT_OK || !settings) {
+        cJSON_Delete(settings);
+        return ret != AGENT_OK ? ret : AGENT_ERROR_PARSE;
+    }
+    replacement = cJSON_CreateString(backend_id);
+    if (!replacement) {
+        cJSON_Delete(settings);
+        return AGENT_ERROR_NOMEM;
+    }
+    if (!cJSON_ReplaceItemInObjectCaseSensitive(settings,
+                                                 "active_backend_id",
+                                                 replacement)) {
+        cJSON_Delete(replacement);
+        cJSON_Delete(settings);
+        return AGENT_ERROR_PARSE;
+    }
+    ret = smart_home_config_settings_save(settings);
+    cJSON_Delete(settings);
+    return ret;
+}
+
+static void smart_home_status_model_key_error(smart_home_agent_app_t *app,
+                                              const char *backend_id,
+                                              int ret)
+{
+    const smart_home_llm_backend_preset_t *preset = NULL;
+    int index = smart_home_llm_backend_index_by_id(backend_id);
+
+    if (!app) {
+        return;
+    }
+    if (index >= 0) {
+        preset = smart_home_llm_backend_get((size_t)index);
+    }
+    snprintf(app->system_status.last_error,
+             sizeof(app->system_status.last_error),
+             "Model API key unavailable for %s (%d)",
+             preset && preset->name ? preset->name : "backend", ret);
 }
 
 int smart_home_agent_app_init(smart_home_agent_app_t *app)
@@ -213,6 +350,7 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
     }
     smart_home_skill_store_init(&app->skill_store);
     smart_home_model_config_default(&app->model_config);
+    smart_home_model_config_load_active_backend(&app->model_config);
 
 #ifdef SMART_HOME_HAS_REMOTE_TOOLS
     if (pthread_mutex_init(&app->agent_mutex, NULL) != 0) {
@@ -316,9 +454,10 @@ int smart_home_agent_app_init(smart_home_agent_app_t *app)
 
     ret = smart_home_agent_app_apply_model_config(app, &app->model_config);
     if (ret != AGENT_OK) {
-        smart_home_status_error(app, "Model config", ret);
-        smart_home_agent_app_deinit(app);
-        return ret;
+        /* 密钥缺失只禁用当前云 provider；设备控制与设置页仍可启动，供用户
+         * 将 secrets.json 写入 data 分区后切换/重试。 */
+        app->system_status.model_status = ret;
+        smart_home_status_model_key_error(app, app->model_config.backend_id, ret);
     }
 
 #ifdef CONFIG_SMART_HOME_APP_BRIDGE_CHAT
@@ -420,6 +559,7 @@ int smart_home_agent_app_apply_model_config(
 {
     agent_model_t *model;
     agent_limits_t limits = AGENT_LIMITS_DEFAULT;
+    smart_home_model_config_t resolved;
     char error[96];
     int ret;
 
@@ -442,6 +582,13 @@ int smart_home_agent_app_apply_model_config(
         return ret;
     }
 
+    ret = smart_home_model_config_resolve_key(config, &resolved);
+    if (ret != AGENT_OK) {
+        app->system_status.model_status = ret;
+        smart_home_status_model_key_error(app, config->backend_id, ret);
+        return ret;
+    }
+
     model = agent_get_model(app->agent);
     if (!model) {
         app->system_status.model_status = AGENT_ERROR_MODEL;
@@ -453,9 +600,9 @@ int smart_home_agent_app_apply_model_config(
     pthread_mutex_lock(&app->agent_mutex);
 #endif
     ret = agent_model_openai_set_backend(model,
-                                         config->host,
-                                         config->path,
-                                         config->port);
+                                         resolved.host,
+                                         resolved.path,
+                                         resolved.port);
     if (ret != AGENT_OK) {
 #ifdef SMART_HOME_HAS_REMOTE_TOOLS
         pthread_mutex_unlock(&app->agent_mutex);
@@ -465,7 +612,7 @@ int smart_home_agent_app_apply_model_config(
         return ret;
     }
 
-    ret = agent_model_openai_set_api_key(model, config->api_key);
+    ret = agent_model_openai_set_api_key(model, resolved.api_key);
     if (ret != AGENT_OK) {
 #ifdef SMART_HOME_HAS_REMOTE_TOOLS
         pthread_mutex_unlock(&app->agent_mutex);
@@ -475,7 +622,7 @@ int smart_home_agent_app_apply_model_config(
         return ret;
     }
 
-    ret = agent_model_openai_set_model(model, config->model);
+    ret = agent_model_openai_set_model(model, resolved.model);
     if (ret != AGENT_OK) {
 #ifdef SMART_HOME_HAS_REMOTE_TOOLS
         pthread_mutex_unlock(&app->agent_mutex);
@@ -485,10 +632,10 @@ int smart_home_agent_app_apply_model_config(
         return ret;
     }
 
-    limits.timeout_ms = (uint32_t)config->timeout_ms;
-    limits.per_model_timeout_ms = (uint32_t)config->timeout_ms;
-    limits.max_output_tokens = config->max_output_tokens > 0u
-                                   ? config->max_output_tokens
+    limits.timeout_ms = (uint32_t)resolved.timeout_ms;
+    limits.per_model_timeout_ms = (uint32_t)resolved.timeout_ms;
+    limits.max_output_tokens = resolved.max_output_tokens > 0u
+                                   ? resolved.max_output_tokens
                                    : limits.max_output_tokens;
     ret = agent_set_limits(app->agent, &limits);
 #ifdef SMART_HOME_HAS_REMOTE_TOOLS
@@ -500,8 +647,24 @@ int smart_home_agent_app_apply_model_config(
         return ret;
     }
 
-    app->model_config = *config;
+    app->model_config = resolved;
+    if (smart_home_llm_backend_index_by_id(resolved.backend_id) >= 0 &&
+        strcmp(resolved.backend_id, "custom") != 0) {
+        /* cAGENT provider owns its own copy; the app/UI config need not keep
+         * a built-in backend credential resident or accidentally expose it. */
+        secure_clear(app->model_config.api_key,
+                     sizeof(app->model_config.api_key));
+    }
+    secure_clear(resolved.api_key, sizeof(resolved.api_key));
     app->system_status.model_status = AGENT_OK;
+    if (app->system_status.agent_status == AGENT_OK &&
+        strcmp(resolved.backend_id, "custom") != 0) {
+        ret = smart_home_save_active_backend(resolved.backend_id);
+        if (ret != AGENT_OK) {
+            smart_home_status_error(app, "Active backend save", ret);
+            return ret;
+        }
+    }
     return AGENT_OK;
 }
 
@@ -517,6 +680,13 @@ int smart_home_agent_run(smart_home_agent_app_t *app,
 
     if (!app || !app->agent || !input || !output || output_size == 0u) {
         return AGENT_ERROR_INVALID;
+    }
+
+    if (app->system_status.model_status != AGENT_OK) {
+        snprintf(output,
+                 output_size,
+                 "当前模型不可用。请在“设置 → 模型 API”中选择后端，并在 secrets.json 配置对应 API Key。");
+        return app->system_status.model_status;
     }
 
     memset(&request, 0, sizeof(request));

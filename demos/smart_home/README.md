@@ -254,19 +254,15 @@ smart_home 当前维护两条主要运行路径：
 
 ### API Key
 
-默认后端在 `src/config/smart_home_config.h`：
+内置后端（DeepSeek、MiMo、Qwen、OpenAI）的 API key 仅从运行时
+`/data/smart_home/secrets.json` 的 `model_api_keys.<backend_id>` 读取。BOX-3 的
+打包输入为 `res/config/secrets.json`，LittleFS 脚本使用 `WITH_SECRETS=1` 才会将其放入
+数据分区；Goldfish 则通过 ADB 推送到相同运行时路径。
 
-```c
-#define SMART_HOME_DEMO_HOST    "api.deepseek.com"
-#define SMART_HOME_DEMO_PATH    "/v1/chat/completions"
-#define SMART_HOME_DEMO_PORT    "443"
-#define SMART_HOME_DEMO_API_KEY "sk-your-api-key"
-#define SMART_HOME_DEMO_MODEL   "deepseek-v4-flash"
-```
-
-调试阶段也可以在 LVGL Settings 页的 `Model API` 中运行时填写 API key、host、path、port、model、timeout 和 max output tokens。选择 preset 会自动填充 host/path/port/model，但不会覆盖 API key。
-
-不要把真实 API key 提交到 Git；已经暴露过的 key 应在服务商后台吊销并重新生成。后续产品化建议接入平台安全存储，不建议把 key 持久化到普通 JSON 文件。
+设置页选择内置 preset 时会自动填充 host/path/port/model，并显示密钥“已配置/未配置”；
+不会显示、编辑或沿用前一个后端的 API key。`Custom` 允许填写只在当前运行期间有效的 key，
+不会保存到 `settings.json`。不要把真实 API key 提交到 Git；已经暴露过的 key 应在服务商
+后台吊销并重新生成。产品化应改用芯片安全存储。
 
 ### Wi-Fi
 

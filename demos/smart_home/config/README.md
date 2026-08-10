@@ -1,7 +1,8 @@
 # smart_home 持久化配置草案
 
-本目录只保存供审查和测试的 version 1 JSON 模板，不保存真实凭据。实现加载与保存后，
-模板对应的设备端运行时路径为：
+本目录只保存供审查和测试的 version 1 JSON 模板，不保存真实凭据。真机/模拟器实际
+部署输入位于 `../res/config/`：BOX-3 LittleFS 脚本从该目录打包，运行时统一落到
+`/data/smart_home/`。实现加载与保存后，模板对应的设备端运行时路径为：
 
 | 模板 | 运行时文件 | 内容 |
 |---|---|---|
@@ -123,7 +124,11 @@ MCP bridge 配置拆为两个文件：**非敏感 server 配置**（`/data/smart
 }
 ```
 
-真实设备应优先使用芯片安全存储；只有比赛演示或 Goldfish 环境允许把模板复制为
-`secrets.json`。仓库已忽略本目录的 `secrets.json`，但设备端 `/data` 文件和 Goldfish data
-镜像仍然是明文，不能视为安全介质。当前实现只消费 Node gateway 的 shared token；模型
-密钥映射将在配置持久化 P0 的专用 secrets loader 落地后生效。
+真实设备应优先使用芯片安全存储；只有比赛演示或 Goldfish 环境允许部署
+`res/config/secrets.json`。设备端 `/data` 文件和 Goldfish data 镜像仍然是明文，不能视为
+安全介质。
+
+模型密钥由专用只读 loader 消费：每次启动或选择内置 backend 时，按
+`model_api_keys.<backend_id>` 重新读取。文件缺失、JSON 损坏、版本错误、对应条目缺失或
+为空都会仅禁用该模型，不会回退到源码 key，也不会复用上一个模型的 key。设置页只显示
+“已配置/未配置”，不显示或编辑内置后端的明文 key。

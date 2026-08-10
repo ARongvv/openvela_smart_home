@@ -6,6 +6,8 @@ if(CONFIG_SMART_HOME_DEMO)
     src/smart_home_memory.c
     src/agent/smart_home_agent.c
     src/config/smart_home_backends.c
+    src/config/smart_home_config_store.c
+    src/config/smart_home_secrets.c
     src/device/smart_home_device.c
     src/device/smart_home_device_service.c
     src/net/smart_home_network.c

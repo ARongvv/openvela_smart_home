@@ -36,6 +36,24 @@ config SMART_HOME_MAX_BACKENDS
       backends.json is loaded by smart_home_config_store; exceeding this
       limit causes the file to be rejected and built-in presets to be used.
 
+config SMART_HOME_MODEL_SECRETS_PATH
+    string "Model API key secrets JSON path"
+    default "/data/smart_home/secrets.json"
+    help
+      Version 1 secrets JSON containing model_api_keys, indexed by backend ID.
+      This file is read only: absent, malformed, or empty keys leave only the
+      affected cloud model unavailable; smart_home never falls back to a
+      compiled credential or writes a replacement file.
+
+config SMART_HOME_MODEL_SECRETS_MAX_FILE_SIZE
+    int "Maximum model secrets JSON size"
+    default 4096
+    range 512 16384
+    help
+      Bounded read limit for the dedicated model credential loader. Keep this
+      small because the file contains credentials and only model_api_keys is
+      needed by this consumer.
+
 config SMART_HOME_APP_BRIDGE
     bool "Mobile app HTTP/WebSocket bridge"
     default n

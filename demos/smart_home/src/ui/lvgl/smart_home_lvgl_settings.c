@@ -6,6 +6,7 @@
 #include "images/smart_home_icons.h"
 #include "../../agent/smart_home_tool_metadata.h"
 #include "../../config/smart_home_backends.h"
+#include "../../config/smart_home_secrets.h"
 #include "../../net/smart_home_network.h"
 #include "../../net/smart_home_wifi.h"
 #ifdef CONFIG_SMART_HOME_MCP_BRIDGE
@@ -182,6 +183,58 @@ static void set_settings_status(smart_home_lvgl_t *ui,
     lv_obj_set_style_text_color(ui->settings_status_label, color, 0);
 }
 
+/* 内置云后端的凭据只来自 secrets.json。设置页既不显示也不接受其明文；
+ * Custom 仍可使用一次性、仅当前运行期的手工 Key。 */
+static void update_api_key_input_for_backend(
+    smart_home_lvgl_t *ui,
+    const smart_home_llm_backend_preset_t *preset)
+{
+    if (!ui || !ui->settings_api_key_input || !preset) {
+        return;
+    }
+
+    if ((preset->flags & SMART_HOME_LLM_FLAG_CUSTOM) != 0u) {
+        lv_obj_clear_state(ui->settings_api_key_input, LV_STATE_DISABLED);
+        lv_textarea_set_text(ui->settings_api_key_input, "");
+    } else {
+        lv_textarea_set_text(ui->settings_api_key_input,
+                             "Managed by secrets.json");
+        lv_obj_add_state(ui->settings_api_key_input, LV_STATE_DISABLED);
+    }
+}
+
+static void show_backend_key_status(smart_home_lvgl_t *ui,
+                                    const smart_home_llm_backend_preset_t *preset)
+{
+    int ret;
+    char message[96];
+
+    if (!ui || !preset) {
+        return;
+    }
+    if ((preset->flags & SMART_HOME_LLM_FLAG_CUSTOM) != 0u) {
+        set_settings_status(ui,
+                            "Custom backend: API key is session-only and not saved.",
+                            SMART_HOME_UI_COLOR_TEXT_MUTED);
+        return;
+    }
+
+    ret = smart_home_secrets_model_api_key_status(preset->id);
+    if (ret == AGENT_OK) {
+        snprintf(message, sizeof(message), "%s key is configured in secrets.json.",
+                 preset->name);
+        set_settings_status(ui, message, SMART_HOME_UI_COLOR_SUCCESS);
+    } else if (ret == AGENT_ERROR_NOTFOUND) {
+        snprintf(message, sizeof(message), "%s API key is not configured.",
+                 preset->name);
+        set_settings_status(ui, message, SMART_HOME_UI_COLOR_WARNING);
+    } else {
+        snprintf(message, sizeof(message), "Cannot read %s key (%d).",
+                 preset->name, ret);
+        set_settings_status(ui, message, SMART_HOME_UI_COLOR_DANGER);
+    }
+}
+
 static void set_textarea_uint(lv_obj_t *textarea, uint32_t value)
 {
     char text[16];
@@ -313,17 +366,15 @@ static void backend_dropdown_event(lv_event_t *event)
         lv_textarea_set_text(ui->settings_model_input, preset->default_model);
         set_textarea_uint(ui->settings_timeout_input,
                           preset->default_timeout_ms);
-        set_settings_status(ui,
-                            "Backend preset selected. API key is unchanged.",
-                            SMART_HOME_UI_COLOR_TEXT_MUTED);
+        update_api_key_input_for_backend(ui, preset);
+        show_backend_key_status(ui, preset);
     } else {
         const char *port = lv_textarea_get_text(ui->settings_port_input);
         if (!port || !port[0]) {
             lv_textarea_set_text(ui->settings_port_input, preset->port);
         }
-        set_settings_status(ui,
-                            "Custom backend: edit host, path, port and model.",
-                            SMART_HOME_UI_COLOR_TEXT_MUTED);
+        update_api_key_input_for_backend(ui, preset);
+        show_backend_key_status(ui, preset);
     }
 }
 
@@ -370,9 +421,14 @@ static void apply_settings_event(lv_event_t *event)
     copy_textarea(config.path, sizeof(config.path), ui->settings_path_input);
     copy_textarea(config.port, sizeof(config.port), ui->settings_port_input);
     copy_textarea(config.model, sizeof(config.model), ui->settings_model_input);
-    copy_textarea(config.api_key,
-                  sizeof(config.api_key),
-                  ui->settings_api_key_input);
+    if (preset && (preset->flags & SMART_HOME_LLM_FLAG_CUSTOM) != 0u) {
+        copy_textarea(config.api_key,
+                      sizeof(config.api_key),
+                      ui->settings_api_key_input);
+    } else {
+        /* Never carry a prior backend's key into a built-in backend. */
+        config.api_key[0] = '\0';
+    }
 
     timeout_text = lv_textarea_get_text(ui->settings_timeout_input);
     timeout_ms = timeout_text ? atoi(timeout_text) : 0;
@@ -1516,8 +1572,8 @@ void smart_home_lvgl_build_settings_screen(smart_home_lvgl_t *ui)
     ui->settings_api_key_input =
         create_settings_input(model_body,
                               ui,
-                              "API Key",
-                              config ? config->api_key : "",
+                              "API Key (Custom only)",
+                              "Managed by secrets.json",
                               sizeof(((smart_home_model_config_t *)0)->api_key) - 1u,
                               1);
     ui->settings_timeout_input =
@@ -1551,6 +1607,13 @@ void smart_home_lvgl_build_settings_screen(smart_home_lvgl_t *ui)
                                      12);
     lv_label_set_long_mode(ui->settings_status_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(ui->settings_status_label, lv_pct(100));
+
+    {
+        const smart_home_llm_backend_preset_t *preset =
+            smart_home_llm_backend_get((size_t)selected_backend);
+        update_api_key_input_for_backend(ui, preset);
+        show_backend_key_status(ui, preset);
+    }
 
     create_tool_directory_card(content, ui);
 

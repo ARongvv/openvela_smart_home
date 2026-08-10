@@ -1,5 +1,4 @@
 #include "../agent/smart_home_agent.h"
-#include "../config/smart_home_config.h"
 #include "../net/smart_home_network.h"
 #include "../smart_home_cpu_debug.h"
 #include "../ui/smart_home_ui.h"
@@ -24,10 +23,6 @@ int main(int argc, char *argv[])
     int ret;
 
     printf("=== Smart Home Agent Demo ===\n");
-    printf("backend: %s%s model=%s\n",
-           SMART_HOME_DEMO_HOST,
-           SMART_HOME_DEMO_PATH,
-           SMART_HOME_DEMO_MODEL);
     if (argc > 1) {
         printf("input: %s\n\n", argv[1]);
     } else {
