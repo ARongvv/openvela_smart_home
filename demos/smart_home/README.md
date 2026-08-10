@@ -20,6 +20,7 @@ README 只保留项目结构、核心能力和常用构建流程。更细的设�
 | [docs/chat-thinking-chain.md](docs/chat-thinking-chain.md) | Chat 可解释事件链设计 | 调整 cAGENT event、工具调用卡片和模型响应展示 |
 | [docs/environment-simulation.md](docs/environment-simulation.md) | 环境模拟设计 | 理解 Temp/Humidity/Light 如何进入 `get_home_status` 和 Agent context |
 | [docs/multi-llm-backend.md](docs/multi-llm-backend.md) | 多 LLM 后端与安全管控方案 | 扩展 Settings 页、后端 preset、API key 和模型配置校验 |
+| [../../docs/plans/llm-backend-toolcall-comparison.md](../../docs/plans/llm-backend-toolcall-comparison.md) | 多 LLM 工具调用对比测试方案 | 冻结用例、trace、评分口径和 Goldfish/BOX-3 验收证据 |
 | [docs/node-gateway.md](docs/node-gateway.md) | Node gateway 联调 | 将两个 sensor_node 接入 smart_home，验证动态远程工具注册 |
 | [../mcp_probe/README.md](../mcp_probe/README.md) | MCP 独立协议探针 | 在没有 LVGL/Node/模型的条件下验证设备直连 MCP Server |
 | [docs/mbedtls-transport-route-b.md](docs/mbedtls-transport-route-b.md) | HTTPS transport 解耦方案 | 处理 ESP32-S3 Wi-Fi/HAL mbedTLS 与 apps mbedTLS 冲突 |
@@ -109,7 +110,7 @@ src/
       smart_home_lvgl_style.c      颜色、卡片样式、可选字体资源
 
   config/
-    smart_home_backends.c  DeepSeek/Kimi/Qwen/OpenAI 等后端 preset
+    smart_home_backends.c  DeepSeek/MiMo/Qwen/OpenAI 等后端 preset
     smart_home_config.h    默认 host/model/key、session id 和 buffer 大小
 ```
 
@@ -419,12 +420,26 @@ environment: Temp 26C | Hum 45% | Light 300lx
 home> env temp 31
 home> env hum 60
 home> env light 30
+home> node status
+  node_living_sensor_get_temperature [enabled]: Read the current sensor temperature in degrees Celsius.
+Node: 1 registered tool(s).
+home> mcp status
+MCP: Manual (last_error=0)
+home> mcp discover
+MCP discovery requested. Use 'mcp status' to check progress.
+home> mcp status
+MCP: Connected (last_error=0)
 home> 打开客厅灯，亮度 35%
 home> 10 分钟后提醒我关灯
 home> quit
 ```
 
 `env temp <0-45>`、`env hum <0-100>`、`env light <0-1000>` 只修改模拟传感器状态，不经过 LLM 工具调用。
+
+`node status` 只读列出当前已认证并注册到 cAGENT 的 `node_*` 工具；没有工具时显示
+`Node: no registered tools.`，需启用 `CONFIG_SMART_HOME_NODE_GATEWAY=y`。`mcp discover`
+触发一次 MCP 工具发现，`mcp status` 查询其状态，需启用
+`CONFIG_SMART_HOME_MCP_BRIDGE=y`。
 
 ### Kconfig 关键项
 

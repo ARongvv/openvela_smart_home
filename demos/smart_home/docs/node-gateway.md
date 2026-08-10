@@ -1,8 +1,8 @@
 # smart_home Node gateway 联调
 
-> 状态：2026-08-06，代码已合入（commit `3e94246`），固件已用新 defconfig
-> 成功编译（goldfish-smart_home 与 goldfish-sensor_node），**两节点 QEMU 演示
-> 尚未跑通**。本文中标注"待验证"的步骤以首次联调结果为准。
+> 状态：Goldfish Hub/Node 的 WebSocket 注册链路已在双模拟器中验证。Node 经
+> emulator console `redir` 连接 Hub，能够完成 `ws-up -> challenged -> registered`。
+> 本文的 QEMU 流程以该联调结果为准。
 >
 > 设计与容量的事实来源：`docs/design/cagent-addons-design-rev2.md`；
 > 库层契约：`packages/cagent_addons/include/cagent_addons/*.h`。
@@ -148,34 +148,40 @@ token 副本会被覆写清零，不会出现在日志中。
 }
 ```
 
-### 3.1 QEMU 端口转发（待验证，首次联调前先单独打通）
+### 3.1 QEMU 端口转发（已验证）
 
-gateway 位于 Goldfish guest 内，sensor_node guest 经 `10.0.2.2:18790` 访问宿主机，
-宿主机必须再把该端口送入 smart_home guest。两条候选路径：
+gateway 位于 Hub Goldfish guest 内，sensor_node guest 的 `10.0.2.2` 指向宿主机。
+因此宿主机需使用 Hub 的 emulator console `redir`，把宿主机 TCP `18790` 转发至 Hub
+guest TCP `18790`：
 
-1. **adb forward（优先尝试）**：defconfig 已含 `CONFIG_ADBD_QEMU_SERVER=y`，
-   smart_home guest 启动后在宿主机执行：
+```bash
+HUB_CONSOLE_PORT=5554
+{
+  printf 'auth %s\n' "$(cat "$HOME/.emulator_console_auth_token")"
+  printf 'redir add tcp:18790:18790\n'
+  printf 'redir list\n'
+  printf 'quit\n'
+} | nc 127.0.0.1 "$HUB_CONSOLE_PORT"
+```
 
-   ```bash
-   adb -s emulator-5554 forward tcp:18790 tcp:18790
-   ```
+预期输出含 `tcp:18790 => 18790`。其中 Hub 的 console 端口可通过 `adb devices`
+确认；若已有残留规则，先以同一控制台连接发送 `redir del tcp:18790`。
 
-   多实例时 `-s` 必须指向 smart_home 所在的 emulator（console 端口从 5554 起按
-   偶数递增，可用 `adb devices` 确认）。
+`adb forward tcp:18790 tcp:18790` 不适用于这条 Node-to-Hub 链路：虽然宿主机端口可
+连接，但数据不会正确到达 Goldfish guest 的 Node gateway。真机部署不需要转发，Node
+endpoint 直接填写 smart_home 的局域网 IP 即可。
 
-2. **QEMU netdev hostfwd（备选）**：`emulator.sh` 会把额外参数透传给模拟器，
-   可尝试追加 `-qemu -netdev user,id=n1,hostfwd=tcp::18790-:18790` 形式；
-   与 goldfish 默认网络配置的兼容性未验证。
-
-真机部署则不需要转发，直接把 endpoint 改为 smart_home 的局域网 IP。
-
-### 3.2 双 QEMU 实例注意事项（待验证）
+### 3.2 双 QEMU 实例注意事项
 
 - 每个实例使用独立的 `cmake_out` 目录（实例锁 `multiinstance.lock` 按目录隔离）；
 - sensor_node 固件用 `board/goldfish-arm64/configs/sensor_node/` 配置单独编译；
-- 两个 sensor_node 实例可共用一份固件、分别 push 不同的运行时 JSON，
-  以 `sensor_node /data/living_sensor.json` 形式指定配置路径；
-- 演示顺序：先起 smart_home（gateway 监听）→ adb forward → 再起 sensor_node。
+- 演示顺序：先启动 Hub 并确认 `gateway listening` → 设置 `redir` → 启动 Node；
+- 两个实例都可能显示 `eth0=10.0.2.15`，这是独立 QEMU NAT 的正常现象；
+- 同一个 `node_id` 只允许一个活跃 Node。Hub 会关闭同 ID 的旧连接；若两个
+  `living_fan` 实例同时运行，就会互相触发重连。Node 端用 `ps`、`kill <PID>` 清理
+  多余实例，或重启 Node 模拟器后只执行一次 `sensor_node`；
+- 若要同时演示两个 Node，分别使用 `living_sensor`、`living_fan` 等不同的 `node_id`
+  和不同配置文件启动。
 
 ## 四、验收清单
 
