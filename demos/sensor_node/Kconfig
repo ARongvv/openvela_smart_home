@@ -27,4 +27,46 @@ config SENSOR_NODE_CONFIG_PATH
       JSON v1 configuration containing endpoint, shared token, node identity,
       command profile and optional fault-injection settings.
 
+config SENSOR_NODE_AUTOCONFIG
+    bool "Create a default Sensor Node configuration when absent"
+    default n
+    help
+      Create CONFIG_SENSOR_NODE_CONFIG_PATH once when it does not exist.
+      This is intended for self-contained simulator images. Existing runtime
+      configuration is never replaced. Keep this disabled for production
+      targets, where credentials must remain in provisioned runtime storage.
+
+if SENSOR_NODE_AUTOCONFIG
+
+config SENSOR_NODE_AUTOCONFIG_ENDPOINT
+    string "Default gateway WebSocket endpoint"
+    default "ws://10.0.2.2:18790/"
+
+config SENSOR_NODE_AUTOCONFIG_TOKEN
+    string "Default gateway shared token"
+    default "replace-with-the-gateway-shared-token"
+    help
+      Simulator-only token written to the initial runtime configuration.
+      It must match node_gateway.shared_token on the Hub.
+
+config SENSOR_NODE_AUTOCONFIG_NODE_ID
+    string "Default Node identifier"
+    default "sensor-01"
+
+config SENSOR_NODE_AUTOCONFIG_DISPLAY_NAME
+    string "Default Node display name"
+    default "Bedroom Sensor Node"
+
+config SENSOR_NODE_AUTOCONFIG_PROFILE
+    string "Default Node profile"
+    default "combined"
+    help
+      One of: temperature, fan, combined.
+
+config SENSOR_NODE_AUTOCONFIG_TEMPERATURE_C
+    string "Default simulated temperature in Celsius"
+    default "29.1"
+
+endif
+
 endif
