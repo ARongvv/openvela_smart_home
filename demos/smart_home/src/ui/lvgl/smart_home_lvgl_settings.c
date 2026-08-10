@@ -36,7 +36,7 @@ static void build_backend_dropdown_options(char *options, size_t options_size)
     for (index = 0u; index < smart_home_llm_backend_count(); index++) {
         const smart_home_llm_backend_preset_t *preset =
             smart_home_llm_backend_get(index);
-        const char *label = preset && preset->label ? preset->label : "Unknown";
+        const char *label = preset && preset->name ? preset->name : "Unknown";
         int written;
 
         written = snprintf(options + used,
