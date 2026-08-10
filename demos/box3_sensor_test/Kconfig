@@ -1,0 +1,21 @@
+config BOX3_SENSOR_TEST
+    bool "BOX-3 SENSOR-01 temperature/humidity test demo"
+    default n
+    select ESP32S3_BOX3_SENSOR
+    help
+      Build a standalone NSH application that reads the temperature and
+      humidity sensor from the ESP32-S3-BOX-3-SENSOR-01 dock.  It does not
+      start LVGL, smart_home, network, or an AI agent.
+
+if BOX3_SENSOR_TEST
+
+config BOX3_SENSOR_TEST_STACKSIZE
+    int "Sensor test task stack size"
+    default 4096
+    range 2048 16384
+
+config BOX3_SENSOR_TEST_PRIORITY
+    int "Sensor test task priority"
+    default 100
+
+endif

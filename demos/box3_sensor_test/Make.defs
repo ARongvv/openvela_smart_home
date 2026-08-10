@@ -1,0 +1,3 @@
+ifneq ($(CONFIG_BOX3_SENSOR_TEST),)
+CONFIGURED_APPS += $(APPDIR)/packages/demos/box3_sensor_test
+endif
