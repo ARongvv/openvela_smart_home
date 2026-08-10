@@ -16,6 +16,44 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define SMART_HOME_BACKEND_OPTIONS_CAP 256u
+
+/*
+ * Keep the dropdown order identical to smart_home_backends.c.  The selected
+ * index is used to retrieve the preset, so a separately maintained literal
+ * string can silently point a visible label at the wrong backend.
+ */
+static void build_backend_dropdown_options(char *options, size_t options_size)
+{
+    size_t index;
+    size_t used = 0u;
+
+    if (!options || options_size == 0u) {
+        return;
+    }
+
+    options[0] = '\0';
+    for (index = 0u; index < smart_home_llm_backend_count(); index++) {
+        const smart_home_llm_backend_preset_t *preset =
+            smart_home_llm_backend_get(index);
+        const char *label = preset && preset->label ? preset->label : "Unknown";
+        int written;
+
+        written = snprintf(options + used,
+                           options_size - used,
+                           "%s%s",
+                           used == 0u ? "" : "\n",
+                           label);
+        if (written < 0 || (size_t)written >= options_size - used) {
+            /* A truncated option list would break index-to-preset mapping. */
+            options[0] = '\0';
+            return;
+        }
+
+        used += (size_t)written;
+    }
+}
+
 static void layout_settings_keyboard(smart_home_lvgl_t *ui, int visible)
 {
     if (!ui || !ui->settings_keyboard) {
@@ -1298,6 +1336,7 @@ void smart_home_lvgl_build_settings_screen(smart_home_lvgl_t *ui)
     lv_obj_t *label;
     char timeout_text[16];
     char max_tokens_text[16];
+    char backend_options[SMART_HOME_BACKEND_OPTIONS_CAP];
     const smart_home_model_config_t *config;
     int selected_backend;
     int content_w = smart_home_lvgl_content_w();
@@ -1396,6 +1435,7 @@ void smart_home_lvgl_build_settings_screen(smart_home_lvgl_t *ui)
     if (selected_backend < 0) {
         selected_backend = 0;
     }
+    build_backend_dropdown_options(backend_options, sizeof(backend_options));
 
     {
         lv_obj_t *wrap;
@@ -1418,7 +1458,7 @@ void smart_home_lvgl_build_settings_screen(smart_home_lvgl_t *ui)
 
         ui->settings_backend_dd = lv_dropdown_create(wrap);
         lv_dropdown_set_options(ui->settings_backend_dd,
-                                "DeepSeek\nKimi\nQwen\nOpenAI\nCustom");
+                                backend_options[0] ? backend_options : "Custom");
         lv_dropdown_set_selected(ui->settings_backend_dd,
                                  (uint16_t)selected_backend);
         lv_obj_set_size(ui->settings_backend_dd, lv_pct(100), 32);
