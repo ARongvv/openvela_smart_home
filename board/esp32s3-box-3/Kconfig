@@ -57,4 +57,13 @@ config ESP32S3_BOX_AUDIO
 		Initialize the ES7210 microphone ADC and register I2S0 RX as
 		/dev/audio/pcm_in0.
 
+config ESP32S3_BOX3_SENSOR
+	bool "Enable ESP32-S3-BOX-3-SENSOR-01 temperature/humidity sensor"
+	default n
+	select ESP32S3_I2C1
+	---help---
+		Initialize the SENSOR-01 temperature/humidity sensor on I2C1 and
+		register the board-private AHT30 driver as /dev/aht0.  SENSOR-01
+		uses GPIO40 as SCL, GPIO41 as SDA, and I2C address 0x38.
+
 endif # ARCH_BOARD_CUSTOM

@@ -24,6 +24,12 @@
 #define __BOARDS_XTENSA_ESP32S3_ESP32S3_BOX_INCLUDE_BOARD_H
 
 /****************************************************************************
+ * Included Files
+ ****************************************************************************/
+
+#include <nuttx/config.h>
+
+/****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
 
@@ -37,6 +43,24 @@
 #  define BOARD_CLOCK_FREQUENCY (CONFIG_ESP32S3_DEFAULT_CPU_FREQ_MHZ * 1000000)
 #else
 #  define BOARD_CLOCK_FREQUENCY 80000000
+#endif
+
+/****************************************************************************
+ * Public Types
+ ****************************************************************************/
+
+#ifndef __ASSEMBLY__
+#ifdef CONFIG_ESP32S3_BOX3_SENSOR
+/* Converted SENSOR-01 AHT30 measurement.  Temperature is in milli-degrees
+ * Celsius and humidity is in thousandths of a percent relative humidity.
+ */
+
+struct box3_aht30_data_s
+{
+  int temperature;
+  int humidity;
+};
+#endif
 #endif
 
 #endif /* __BOARDS_XTENSA_ESP32S3_ESP32S3_BOX_INCLUDE_BOARD_H */

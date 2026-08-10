@@ -35,6 +35,10 @@ ifeq ($(CONFIG_ESP32S3_BOX_AUDIO),y)
 CSRCS += esp32s3_es7210.c
 endif
 
+ifeq ($(CONFIG_ESP32S3_BOX3_SENSOR),y)
+CSRCS += esp32s3_box3_aht30.c esp32s3_box3_sensor.c
+endif
+
 DEPPATH += --dep-path board
 VPATH += :board
 CFLAGS += ${INCDIR_PREFIX}$(TOPDIR)$(DELIM)arch$(DELIM)$(CONFIG_ARCH)$(DELIM)src$(DELIM)board$(DELIM)board

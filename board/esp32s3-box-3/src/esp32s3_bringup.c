@@ -250,6 +250,15 @@ int esp32s3_bringup(void)
     }
 #endif
 
+#ifdef CONFIG_ESP32S3_BOX3_SENSOR
+  ret = board_box3_sensor_initialize();
+  if (ret < 0)
+    {
+      syslog(LOG_ERR, "ERROR: Failed to initialize BOX-3 SENSOR-01: %d\n",
+             ret);
+    }
+#endif
+
   /* LCD must initialise before the touchscreen because both share GPIO 48
    * as a reset line.  The LCD driver performs the hardware reset which
    * also resets the GT911.

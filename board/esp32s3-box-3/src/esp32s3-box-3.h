@@ -87,6 +87,14 @@
 #  define ES7210_I2C_FREQUENCY  100000
 #endif
 
+/* ESP32-S3-BOX-3-SENSOR-01 */
+
+#ifdef CONFIG_ESP32S3_BOX3_SENSOR
+#  define BOX3_SENSOR_I2C_PORT  1
+#  define BOX3_SENSOR_DEVPATH   "/dev/aht0"
+#  define BOX3_SENSOR_AHT30_ADDR 0x38
+#endif
+
 /****************************************************************************
  * Public Types
  ****************************************************************************/
@@ -196,6 +204,18 @@ int board_touchscreen_initialize(void);
 
 #ifdef CONFIG_ESP32S3_I2S
 int board_i2sdev_initialize(int port, bool enable_tx, bool enable_rx);
+#endif
+
+/****************************************************************************
+ * Name: board_box3_sensor_initialize
+ *
+ * Description:
+ *   Initialize the ESP32-S3-BOX-3-SENSOR-01 temperature/humidity sensor.
+ *
+ ****************************************************************************/
+
+#ifdef CONFIG_ESP32S3_BOX3_SENSOR
+int board_box3_sensor_initialize(void);
 #endif
 
 #endif /* __ASSEMBLY__ */
