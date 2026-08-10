@@ -19,7 +19,7 @@ demo 的安全边界。
 
 现有方案的核心方向是合理的：cAGENT 的 `agent_model_openai_create()` 已经把模型
 后端抽象为 OpenAI Chat Completions 兼容 provider，smart_home 在应用层维护后端预设
-表即可完成 DeepSeek、Kimi、通义千问、OpenAI 以及自定义 endpoint 的切换。
+表即可完成 DeepSeek、MiMo、通义千问、OpenAI 以及自定义 endpoint 的切换。
 
 但原文档存在几个不足，需要补齐后才能作为新增功能的技术指导：
 
@@ -100,7 +100,7 @@ typedef struct {
 | id | name | host | path | 默认 model | 说明 |
 |----|------|------|------|------------|------|
 | `deepseek` | DeepSeek | `api.deepseek.com` | `/v1/chat/completions` | `deepseek-v4-flash` | 默认后端，中文和工具调用表现稳定 |
-| `kimi` | Kimi | `api.moonshot.cn` | `/v1/chat/completions` | `moonshot-v1-8k` | 国产后端，适合中文对话对比 |
+| `mimo` | MiMo | `api.xiaomimimo.com` | `/v1/chat/completions` | `mimo-v2.5` | 国产后端，适合中文对话对比 |
 | `qwen` | Qwen | `dashscope.aliyuncs.com` | `/compatible-mode/v1/chat/completions` | `qwen-turbo` | 阿里云 compatible mode |
 | `openai` | OpenAI | `api.openai.com` | `/v1/chat/completions` | `gpt-4o-mini` | 原生 OpenAI API |
 | `custom` | Custom | 用户填写 | 用户填写 | 用户填写 | 任意 OpenAI-compatible 服务 |
@@ -563,13 +563,15 @@ demo 阶段可以只在运行期保存配置；如果需要重启后恢复，应
 - 设置页显示 request/response buffer 当前值。
 - 对 `AGENT_ERROR_CONTEXT_OVERFLOW` 给出清空会话或调大 buffer 的提示。
 - 使用 summary_only skill，避免系统上下文膨胀。
-- 增加多后端验收用例。
+- 按[多 LLM 后端工具调用对比测试方案](../../../docs/plans/llm-backend-toolcall-comparison.md)
+  建立冻结用例、状态夹具、脱敏 JSONL trace 与批量汇总；现有 Console/LVGL 事件链只
+  记录工具名和结果码，不能单独用作参数和副作用的自动判定证据。
 
 ## 验收标准
 
 基础功能：
 
-- Settings 页可以选择 DeepSeek、Kimi、Qwen、OpenAI、Custom。
+- Settings 页可以选择 DeepSeek、MiMo、Qwen、OpenAI、Custom。
 - 切换 preset 后 host/path/port/model 自动填充。
 - preset 切换不会覆盖 API key。
 - Custom 可以手动填写 host/path/port/model。
@@ -578,7 +580,8 @@ demo 阶段可以只在运行期保存配置；如果需要重启后恢复，应
 兼容性：
 
 - DeepSeek 下可完成 `get_home_status`、`set_light`、`set_ac` 工具调用。
-- 至少另一个后端可以完成普通聊天。
+- 至少另一个后端在相同工具 schema、Skill、prompt 和初始设备状态下完成冻结的工具
+  调用基准；对比任务成功率、参数正确率、稳定性、首工具时间和端到端时间。
 - 对不支持 tool calling 的后端，UI 有明确提示或工具场景返回可理解错误。
 - HTTP/network/parse/context overflow 错误在 UI 中有分类提示。
 

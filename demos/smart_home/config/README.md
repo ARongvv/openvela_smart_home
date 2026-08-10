@@ -20,7 +20,7 @@
 
 后端预设库与"当前选择"分离：`backends.json` 管理多份预设（新增后端 = 编辑 JSON +
 刷新，不重编译），`settings.json` 只存当前选中的 `active_backend_id`。编译期保留
-当前内置预设表（DeepSeek、Kimi、Qwen、OpenAI、Custom）是 JSON 缺失、损坏或清空时的
+当前内置预设表（DeepSeek、MiMo、Qwen、OpenAI、Custom）是 JSON 缺失、损坏或清空时的
 唯一业务默认来源；实现时应由该表构造内存默认值，不能再维护一份容易漂移的静态 JSON。
 
 预设字段与 `smart_home_llm_backend_preset_t` 一一对应：
