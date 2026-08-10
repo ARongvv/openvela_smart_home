@@ -325,7 +325,6 @@ int smart_home_ui_run_once(smart_home_agent_app_t *app, const char *input)
 int smart_home_ui_run(smart_home_agent_app_t *app)
 {
     char input[SMART_HOME_INPUT_SIZE];
-    int ret = AGENT_OK;
 
     for (;;) {
         printf("home> ");
@@ -357,11 +356,12 @@ int smart_home_ui_run(smart_home_agent_app_t *app)
             continue;
         }
 
-        ret = smart_home_ui_run_once(app, input);
-        if (ret != AGENT_OK) {
-            break;
-        }
+        /* A failed model or tool call affects only this request.  Keep the
+         * interactive console alive so the user can inspect and retry it.
+         */
+
+        (void)smart_home_ui_run_once(app, input);
     }
 
-    return ret;
+    return AGENT_OK;
 }
