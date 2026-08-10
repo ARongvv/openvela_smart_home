@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "cagent_addons/limits.h"
 #include "cagent_addons/remote_tool.h"
 #include "cagent_addons/transport.h"
 
@@ -21,6 +22,9 @@ typedef struct {
     char device_family[32];
     uint64_t connection_gen;
     size_t command_count;
+    /* Original Node command names, for read-only presentation clients. */
+    char commands[CAGENT_ADDONS_MAX_NODE_COMMANDS]
+                 [CAGENT_ADDONS_COMMAND_NAME_SIZE + 1];
     bool online;
 } caddons_node_info_t;
 

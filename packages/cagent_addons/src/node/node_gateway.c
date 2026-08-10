@@ -531,7 +531,12 @@ static void handle_connect(caddons_node_gateway_t *gateway,
     snprintf(node->info.device_family, sizeof(node->info.device_family), "%s",
              connect->device_family);
     node->info.connection_gen = node->connection_gen;
-    node->info.command_count = connect->command_count;
+    node->info.command_count = connect->command_count < CAGENT_ADDONS_MAX_NODE_COMMANDS
+        ? connect->command_count : CAGENT_ADDONS_MAX_NODE_COMMANDS;
+    for (i = 0; i < node->info.command_count; i++) {
+        snprintf(node->info.commands[i], sizeof(node->info.commands[i]), "%s",
+                 connect->commands[i].command);
+    }
     node->info.online = true;
     new_connection_gen = node->connection_gen;
     pthread_mutex_unlock(&gateway->mutex);

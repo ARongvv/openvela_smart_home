@@ -263,6 +263,7 @@ static void test_gateway_reconnect_and_invoke(void)
     assert(caddons_node_gateway_active_count(gateway) == 1);
     assert(caddons_node_gateway_list(gateway, &node, 1) == 1);
     assert(node.connection_gen == 1 && node.online && node.command_count == 1);
+    assert(strcmp(node.commands[0], "get_temperature") == 0);
     apply_all(catalog, agent);
     assert(agent_tool_is_enabled(agent, "node_temp-01_get_temperature", &enabled)
            == AGENT_OK && enabled == 1);
