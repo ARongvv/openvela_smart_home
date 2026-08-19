@@ -14,8 +14,8 @@ SmartHome AI Agent 是一个运行于 OpenVela/NuttX 的端侧智能家居项目
 
 | 能力 | 当前实现 | 验证目标 |
 | --- | --- | --- |
-| 本地智能家居 | 9 个细粒度工具、场景、定时器、状态查询、5 个 Markdown Skill | 自然语言 → 工具 → 结果 → 回复 |
-| 多模型 | DeepSeek、MiMo、Qwen、OpenAI-compatible 与自定义后端 | 设置页切换、配置持久化、密钥状态显示 |
+| 本地智能家居 | Goldfish 为 8 个业务工具 + `read_skill`；BOX-3 启用 AHT30 后额外提供 `get_indoor_environment` | 自然语言 → 工具 → 结果 → 回复 |
+| 多模型 | DeepSeek、MiMo、Qwen、OpenAI-compatible 与自定义预设 | 设置页切换内置预设、持久化当前选择、显示密钥状态 |
 | MCP | 设备直连 Streamable HTTP 的 tools-only 子集，手动发现与动态导入 | Caiyun 天气真实服务和主机 mock 服务 |
 | Node 协作 | WebSocket Node gateway、动态工具注册、节点工具路由 | 多个 `sensor_node` 接入并调用温度/风扇能力 |
 | UI 与移动端 | LVGL 面板/对话/设置页，App Bridge 的 HTTP 快照、控制、运行历史接口 | 模拟器与手机 App 联调 |
@@ -38,8 +38,8 @@ Console / LVGL / 手机 App
       │                 │                    │
       │                 │                    └─ OpenAI-compatible HTTP(S)
       │                 ├─ 本地工具（group_id=0）
-      │                 ├─ Node 动态工具（group_id=1）
-      │                 └─ MCP 动态工具（group_id=2）
+      │                 ├─ Node 动态工具（group_id=10）
+      │                 └─ MCP 动态工具（group_id=20）
       ▼
 OpenVela runtime / cagent_addons / board adapter
       │                   │
@@ -56,8 +56,8 @@ OpenVela runtime / cagent_addons / board adapter
 | Agent Core | `packages/cAGENT/` | ReAct、工具注册、Schema、Session、Skill、模型与 runtime 接口 |
 | 应用编排 | `demos/smart_home/src/app/`、`src/agent/` | 启动、工具装配、策略、事件、Console/LVGL 工作流 |
 | 设备与配置 | `demos/smart_home/src/device/`、`src/config/` | 本地设备状态、JSON 配置、密钥只读加载、持久化 |
-| 扩展接入 | `demos/smart_home/src/addons/`、`packages/cAGENT/addons/` | Node gateway、MCP bridge、远程工具 catalog |
-| UI 与手机接口 | `demos/smart_home/src/ui/`、`src/bridge/` | LVGL 页面、App Bridge HTTP API |
+| 扩展接入 | `demos/smart_home/src/addons/`、`packages/cagent_addons/` | Node gateway、MCP bridge、远程工具 catalog |
+| UI 与手机接口 | `demos/smart_home/src/ui/`、`src/addons/smart_home_app_bridge.*` | LVGL 页面、App Bridge HTTP API |
 | 板级实现 | `board/esp32s3-box-3/` | LCD/触摸/Wi-Fi/LittleFS、AHT30 与资源配置 |
 
 完整调用关系见 [代码架构说明](demos/smart_home/docs/code-architecture.md)。
@@ -87,21 +87,21 @@ cAGENT 将一次请求处理为可观察的有限轮推理循环，而不是让�
 
 ### 3.2 模型 provider 与配置选择
 
-所有云模型走 OpenAI-compatible Chat Completions 适配层，差异由运行时配置描述，而不是在 UI 中散落硬编码分支：
+所有云模型走 OpenAI-compatible Chat Completions 适配层。当前后端清单的默认来源是编译期预设表 `g_llm_presets[]`，而不是 UI 中散落的分支：
 
 ```text
-backends.json（端点、模型、兼容参数）
-             + settings.json.active_backend_id（当前选择）
-             + secrets.json.model_api_keys（仅设备数据分区）
+g_llm_presets[]（id、端点、模型、兼容参数）
+             + /data/smart_home/settings.json.active_backend_id（当前选择）
+             + /data/smart_home/secrets.json.model_api_keys（仅设备数据分区）
              ↓
-smart_home_llm_backend_load()
+smart_home_model_config_load_active_backend() / secrets loader
              ↓
 cAGENT OpenAI-compatible provider
              ↓
 agent_runtime_t.http_post → OpenVela TCP/TLS runtime
 ```
 
-`backends.json` 提供 DeepSeek、MiMo（`mimo-v2.5`）、Qwen、OpenAI 和 Custom 的预设；`settings.json` 保存当前后端；`secrets.json` 仅从 `/data/smart_home/` 读取，源码中没有默认 API Key。设置页的“可用/未配置”状态来自 secrets loader，而不是暴露密钥内容。
+`settings.json` 保存所选内置预设的 ID；`secrets.json` 仅从 `/data/smart_home/` 读取，源码中没有默认 API Key。设置页的“可用/未配置”状态来自 secrets loader，而不是暴露密钥内容。`backends.json` 已作为配置存储格式与默认恢复能力提供，但尚未成为启动路径和设置页列表的动态数据源；因此当前可直接切换内置预设，新增内置预设仍需修改 `g_llm_presets[]` 并重新构建。
 
 ### 3.3 上下文、Skill 与工具元数据
 
@@ -111,7 +111,7 @@ agent_runtime_t.http_post → OpenVela TCP/TLS runtime
 
 | 属性 | 语义 | 用途 |
 | --- | --- | --- |
-| `group_id` | 生命周期/来源：本地 `0`、Node `1`、MCP `2` | 动态注册、来源分流、UI 与审计 |
+| `group_id` | 生命周期/来源：本地 `0`、Node `10`、MCP `20` | 动态注册、来源分流、UI 与审计 |
 | `category_id` | 业务展示分类 | 设备面板、设置页分组 |
 | `flags` | Core 通用风险性质 | read-only、控制类等安全策略 |
 
@@ -133,7 +133,7 @@ gateway ─ invoke/result ─────────────────►
 
 工具身份使用 `route_id / source_name / public_name / connection_gen`，防止清洗重名和旧连接迟到事件误删新工具。网络线程只维护 catalog；真正的注册、注销和 UI 可见列表更新由串行 mutation 路径执行，避免并发修改 cAGENT 工具表。
 
-`sensor_node` 还可在 announce 中给出设备描述（设备类型、能力、属性与状态），使 Hub 在后续版本能够创建温度、风扇、灯光等设备卡片，而不仅把节点视为一组命令。协议演进与测试步骤见 [Node gateway 文档](demos/smart_home/docs/node-gateway.md)。
+当前 `sensor_node` 的 announce 以节点身份、显示信息、命令和精确 schema 为主。设备类型、能力、属性和状态构成的通用 Device Model，以及据此自动生成温度、风扇、灯光等 LVGL 卡片，属于已完成设计、待实现的下一阶段协议扩展；当前 Hub 仍将 Node 暴露为一组远程工具。协议演进与测试步骤见 [Node gateway 文档](demos/smart_home/docs/node-gateway.md)。
 
 ### 4.2 MCP：端侧直连的受控子集
 
@@ -203,6 +203,7 @@ BOX-3 将模型缓冲、App Bridge 帧和历史快照放入 PSRAM，网络与 TL
 - Wi-Fi 初始化先检测已有 IP 和 DNS；已在线时不重复关联/DHCP，减少 Console 与 LVGL 两种入口的网络扰动。
 - Node/MCP 的动态工具更新以 catalog + mutation queue 串行化；UI 查询读取应用侧 catalog，避免直接遍历正在变更的核心表。
 - 工具禁用由应用 policy 处理，保留工具 schema 的稳定性，并在对话无文本时提供可操作的提示。
+- Node gateway、MCP bridge 与云模型凭据均采用可选能力的降级策略：默认配置下，某项启动或配置失败只更新其状态并保留本地控制、UI 和其他已就绪能力。Node gateway 可显式启用 `SMART_HOME_NODE_GATEWAY_REQUIRED` 以便 CI 或专用联调环境快速失败；MCP 则始终保持手动发现、失败仅禁用 MCP 的策略。
 
 ## 6. 代码注释、接口与安全规范
 
@@ -219,7 +220,7 @@ BOX-3 将模型缓冲、App Bridge 帧和历史快照放入 PSRAM，网络与 TL
 
 - `agent_register_tool()`：动态工具需填完整元数据，包括 `group_id/category_id/flags`；`agent_register_tool_simple()` 不适用于需要分组的远程工具。
 - 只读自省接口用于 UI/策略读取工具名称、schema 和元数据；不允许 UI 直接修改 core 内部工具表。
-- 应用 policy callback 是最终执行闸门，设置页开关迁移为 policy deny，而不是在模型请求过程中临时删除 Schema。
+- 应用 policy callback 是最终执行闸门。设置页对本地工具使用 policy deny，而不是在模型请求过程中临时删除 Schema；Node/MCP 工具的可见性和生命周期由各自 catalog 管理。
 - 任何外部 JSON 均需限制长度、验证 UTF-8/JSON 与参数范围；远程 public name 超长或清洗冲突时拒绝，不截断成潜在同名工具。
 
 ## 7. 应用案例与落地验证
@@ -241,7 +242,7 @@ BOX-3 将模型缓冲、App Bridge 帧和历史快照放入 PSRAM，网络与 TL
 | --- | --- | --- | --- |
 | 本地 Agent | 业务层承担模型协议和循环，难以复用 | 提取 cAGENT 的 provider/runtime/tool/skill/ReAct 层 | 应用只管理设备与 UI |
 | 工具设计 | 聚合型工具参数复杂、难以禁用和审计 | 保留细粒度本地工具，增加 group/category/flags | 调用与安全粒度更清晰，消耗有限工具槽位 |
-| 模型配置 | 切换模型需要改源码，Key 有泄露风险 | `backends.json + settings.json + secrets.json` | 运行时切换和持久化；密钥仅在设备数据区 |
+| 模型配置 | 切换模型需要改源码，Key 有泄露风险 | 内置预设表 + `settings.json + secrets.json` | 运行时切换内置预设并持久化；密钥仅在设备数据区；动态后端清单留作后续扩展 |
 | MCP 启动 | DNS/TLS/tools/list 影响 UI 启动 | 手动 discovery、独立 worker、`mcp_probe` | 启动可预测；发现需用户触发 |
 | 远程工具并发 | 网络线程直接改注册表存在竞态 | catalog/mutation queue/connection generation | 动态上下线可追踪，代码复杂度上升 |
 | BOX-3 资源 | UI、TLS、模型缓冲竞争内存 | PSRAM bulk pool、独立 probe、阶段日志 | 定位性提升；仍需长期并发压测 |
@@ -264,6 +265,7 @@ cd <openvela-root>
 mkdir -p packages/demos
 ln -sfnT ../../openvela_smarthome/demos/smart_home packages/demos/smart_home
 ln -sfnT ../openvela_smarthome/packages/cAGENT packages/cAGENT
+ln -sfnT ../openvela_smarthome/packages/cagent_addons packages/cagent_addons
 ```
 
 不要把 `res/config/secrets.json` 复制到源码或提交。应从示例生成本地文件，再通过 LittleFS 镜像或 ADB 放入 `/data/smart_home/`。
@@ -272,7 +274,7 @@ ln -sfnT ../openvela_smarthome/packages/cAGENT packages/cAGENT
 
 ```bash
 source build/envsetup.sh
-./build.sh vendor/openvela/boards/vela/configs/goldfish-smart_home -j"$(nproc)"
+./build.sh vendor/openvela/boards/vela/configs/goldfish-smart_home --cmake -j"$(nproc)"
 # 启动模拟器后，在 NSH 中
 ifup eth0
 renew eth0
@@ -296,7 +298,7 @@ make -C nuttx flash ESPTOOL_PORT=/dev/ttyACM0 ESPTOOL_BAUD=921600
 
 - MCP 尚未覆盖 SSE、OAuth、资源和 prompts；复杂、有状态的 MCP Server 需要 sidecar 或后续 transport 扩展。
 - Node 设备描述协议已具备演进方向，但通用 Device Model 到动态 LVGL 卡片的完整映射仍在设计中。
-- 手机 App 当前以 HTTP 快照、命令与运行历史为主；事件推送、设备配网、账户体系和局域网发现未作为本期交付。
+- 手机 App 当前以 App Bridge 的 HTTP 快照、命令与运行历史为主；聊天路由须额外开启 `SMART_HOME_APP_BRIDGE_CHAT`。事件推送、设备配网、账户体系和局域网发现未作为本期交付。
 - BOX-3 的多核 SMP 启动尚未成为稳定基线；项目以单核配置保证可复现的 UI/网络/传感器验证。
 - 语音识别、离线唤醒、完整真机多节点协同与长时并发压测是后续迭代项。
 
@@ -310,6 +312,7 @@ make -C nuttx flash ESPTOOL_PORT=/dev/ttyACM0 ESPTOOL_BAUD=921600
 | MCP/Node | [mcp-client.md](demos/smart_home/docs/mcp-client.md)、[node-gateway.md](demos/smart_home/docs/node-gateway.md) |
 | BOX-3 | [esp32s3-box.md](demos/smart_home/docs/esp32s3-box.md)、[内存放置分析](demos/smart_home/docs/esp32s3-memory-placement.md) |
 | App Bridge | [box3-gateway-integration.md](demos/smart_home/docs/box3-gateway-integration.md) |
+| 答辩材料 | [官方 ai_agent 与 cAGENT 对比](docs/官方ai_agent与cAGENT对比.md)、[答辩问答手册](docs/答辩问答手册.md)、[答辩演讲稿](docs/答辩演讲稿.md) |
 | 测试截图、视频与真机日志 | [logs/](logs/) |
 
 自研代码遵循 [Apache License 2.0](LICENSE)。第三方软件和素材许可见 [NOTICE](NOTICE) 与 [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES)。
